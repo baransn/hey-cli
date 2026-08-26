@@ -32,6 +32,7 @@ type markdownizer struct {
 	breaking      bool
 	depth         int
 	quoteDepth    int
+	layoutTables  int
 }
 
 // listLevel is one level of list nesting: its kind, its count so far, and the prefix
@@ -81,6 +82,17 @@ func (m *markdownizer) element(n *html.Node) {
 		m.heading(n)
 	case "p", "div", "section", "article", "header", "footer", "tbody", "thead":
 		m.block(func() { m.children(n) })
+	case "tr":
+		m.children(n)
+		if m.layoutTables > 0 {
+			m.blank()
+		}
+	case "td", "th":
+		if m.layoutTables > 0 {
+			m.block(func() { m.children(n) })
+		} else {
+			m.children(n)
+		}
 	case "blockquote":
 		m.blockquote(n)
 	case "ul", "ol":
@@ -266,6 +278,17 @@ func codeLanguage(n *html.Node) string {
 }
 
 func (m *markdownizer) table(n *html.Node) {
+	if !isDataTable(n) {
+		m.flushLine()
+		m.blank()
+		m.layoutTables++
+		m.children(n)
+		m.layoutTables--
+		m.flushLine()
+		m.blank()
+		return
+	}
+
 	rows := tableRows(n)
 	if len(rows) == 0 {
 		return
@@ -285,6 +308,42 @@ func (m *markdownizer) table(n *html.Node) {
 		m.flushLine()
 	}
 	m.blank()
+}
+
+// isDataTable keeps tables only when the markup says that rows and columns carry
+// meaning. HTML email uses unmarked, deeply nested tables as its layout system; drawing
+// those as data tables exposes the scaffolding as pages of pipes and separators.
+func isDataTable(n *html.Node) bool {
+	switch strings.ToLower(strings.TrimSpace(getAttr(n, "role"))) {
+	case "presentation", "none":
+		return false
+	case "table", "grid", "treegrid":
+		return true
+	}
+
+	var semantic func(*html.Node) bool
+	semantic = func(current *html.Node) bool {
+		for child := current.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type != html.ElementNode {
+				continue
+			}
+			if child.Data == "table" {
+				continue
+			}
+			switch child.Data {
+			case "caption", "th":
+				return true
+			}
+			if getAttr(child, "scope") != "" || getAttr(child, "headers") != "" {
+				return true
+			}
+			if semantic(child) {
+				return true
+			}
+		}
+		return false
+	}
+	return semantic(n)
 }
 
 func tableRows(n *html.Node) [][]string {

@@ -92,6 +92,40 @@ func TestToMarkdownTable(t *testing.T) {
 	}
 }
 
+func TestToMarkdownFlattensEmailLayoutTable(t *testing.T) {
+	got := ToMarkdown(`<table><tr><td><img alt="Tote bag" src="https://example.com/tote.jpg"></td>` +
+		`<td><a href="https://example.com/class">Leatherworking</a><p>Make your own tote bag.</p><strong>Saturday</strong></td></tr></table>`)
+	want := "![Tote bag](https://example.com/tote.jpg)\n\n[Leatherworking](https://example.com/class)\n\nMake your own tote bag.\n\n**Saturday**"
+	if got != want {
+		t.Errorf("ToMarkdown = %q, want %q", got, want)
+	}
+}
+
+func TestToMarkdownPresentationTableOverridesHeaderCells(t *testing.T) {
+	got := ToMarkdown(`<table role="presentation"><tr><th>Banner</th><td>Details</td></tr></table>`)
+	if got != "Banner\n\nDetails" {
+		t.Errorf("ToMarkdown = %q, want flattened presentation content", got)
+	}
+}
+
+func TestToMarkdownExplicitTableRolePreservesDataWithoutHeaders(t *testing.T) {
+	got := ToMarkdown(`<table role="table"><tr><td>Plan</td><td>Price</td></tr><tr><td>Personal</td><td>$99/yr</td></tr></table>`)
+	want := "| Plan | Price |\n| --- | --- |\n| Personal | $99/yr |"
+	if got != want {
+		t.Errorf("ToMarkdown = %q, want %q", got, want)
+	}
+}
+
+func TestToMarkdownFindsDataTableInsideLayoutTable(t *testing.T) {
+	got := ToMarkdown(`<table><tr><td>Plans</td></tr><tr><td>` +
+		`<table><tr><th>Plan</th><th>Price</th></tr><tr><td>Personal</td><td>$99/yr</td></tr></table>` +
+		`</td></tr></table>`)
+	want := "Plans\n\n| Plan | Price |\n| --- | --- |\n| Personal | $99/yr |"
+	if got != want {
+		t.Errorf("ToMarkdown = %q, want %q", got, want)
+	}
+}
+
 func TestToMarkdownHardBreak(t *testing.T) {
 	got := ToMarkdown("<p>Thanks,<br>Jason</p>")
 	want := "Thanks,  \nJason"

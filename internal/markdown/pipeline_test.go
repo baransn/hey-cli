@@ -34,3 +34,28 @@ func TestRenderShowsWhatToMarkdownWrote(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderReaderKeepsEmailLinksUsefulWithoutShowingTrackingURLs(t *testing.T) {
+	actionURL := "https://www.amazon.com/gp/r.html?token=a-very-long-tracking-value"
+	imageURL := "https://gopher.hey.com/0x116,q85/image.png"
+	html := `<table><tr><td><a href="` + actionURL + `">View return request</a></td></tr>` +
+		`<tr><td><img alt="Amazon logo" src="` + imageURL + `"></td></tr></table>`
+
+	out := RenderReader(htmlutil.ToMarkdown(html), 100)
+	shown := visible(out)
+	for _, unwanted := range []string{actionURL, imageURL, "[1]", "─", "│"} {
+		if strings.Contains(shown, unwanted) {
+			t.Errorf("reader output exposes %q:\n%s", unwanted, shown)
+		}
+	}
+	for _, want := range []string{"View return request ↗", "▧ Amazon logo"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("reader output omits %q:\n%s", want, shown)
+		}
+	}
+	for _, destination := range []string{actionURL, imageURL} {
+		if !strings.Contains(out, ";"+destination+"\x07") {
+			t.Errorf("reader output does not link to %q: %q", destination, out)
+		}
+	}
+}

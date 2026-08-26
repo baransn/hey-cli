@@ -2188,7 +2188,7 @@ func (v *mailView) renderEntries(entries []mail.Entry) string {
 			fmt.Fprintf(&b, "%s\n", terminal.SanitizeLine(e.Summary))
 		}
 		if e.Body != "" {
-			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryBody.Render(markdown.Render(e.Body, sepWidth)))
+			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryBody.Render(markdown.RenderReader(e.Body, sepWidth)))
 		}
 		entryAttachments := attachmentsForMessage(v.attachments, e.ID)
 		if panel := renderAttachmentPanel(entryAttachments, selectedAttachmentForMessage(v.attachments, v.attachmentCursor, e.ID)); panel != "" {

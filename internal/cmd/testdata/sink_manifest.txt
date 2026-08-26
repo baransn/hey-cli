@@ -4,7 +4,7 @@
 # The fields are the ones HEY fills in from what somebody else wrote — a sender, a
 # subject, a filename, a body. The sanitizers are the functions that make such a value
 # safe for where it is going: terminal.Sanitize and SanitizeLine for a terminal,
-# markdown.Render for a body, markdownSafeText for a Markdown table cell,
+# markdown.Render/RenderReader for a body, markdownSafeText for a Markdown table cell,
 # htmlutil.ToMarkdown for Markdown that a JSON reader gets. An exemption names a
 # function, as file:function, and says why its writes are safe as they are.
 
@@ -33,6 +33,7 @@ field Status
 sanitizer terminal.Sanitize
 sanitizer terminal.SanitizeLine
 sanitizer markdown.Render
+sanitizer markdown.RenderReader
 sanitizer markdownSafeText
 sanitizer htmlutil.ToMarkdown
 sanitizer htmlToMarkdown
