@@ -394,6 +394,82 @@ func TestMailViewReportsFailureToMarkOpenedThreadSeen(t *testing.T) {
 
 // --- Posting actions ---
 
+func TestMailViewUnseenKeyMarksOpenThreadUnseenAndReturnsToImbox(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	msg := runCmd(v.HandleContentKey(keyPress("u")))
+	done, ok := msg.(postingUnseenMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("unseen command returned %#v", msg)
+	}
+	if done.boxID != 2 || done.postingID != 100 {
+		t.Errorf("action = %+v, want box 2 and posting 100", done)
+	}
+	if recorded.method != http.MethodPost || recorded.path != "/postings/unseen.json" {
+		t.Errorf("request = %s %s, want POST /postings/unseen.json", recorded.method, recorded.path)
+	}
+	if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 100 {
+		t.Errorf("posting_ids = %v, want [100]", recorded.body.PostingIDs)
+	}
+
+	imboxLoad, consumed := v.Update(done)
+	if !consumed || imboxLoad == nil {
+		t.Fatal("successful unseen action should return to and load the Imbox")
+	}
+	if v.inThread || v.currentBoxID() != 1 {
+		t.Errorf("view after unseen = inThread:%v box:%d, want list in Imbox", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewUnseenKeyFailureKeepsThreadOpen(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	done := runCmd(v.HandleContentKey(keyPress("u"))).(postingUnseenMsg)
+	if done.err == nil {
+		t.Fatal("failed unseen action should carry an error")
+	}
+	cmd, consumed := v.Update(done)
+	if !consumed || cmd == nil {
+		t.Fatal("failed unseen action should report its error")
+	}
+	if !v.inThread || v.currentBoxID() != 2 {
+		t.Errorf("view after failed unseen = inThread:%v box:%d, want open thread in Feed", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewUnseenKeyWaitsForAutomaticMarkSeen(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.inThread = true
+	v.topicPostingID = 100
+	v.openingSeen = map[int64]struct{}{100: {}}
+	v.pendingMutations = 1
+
+	if cmd := v.HandleContentKey(keyPress("u")); cmd != nil {
+		t.Errorf("unseen should wait for automatic mark seen, got command %v", cmd)
+	}
+	if _, pending := v.pendingUnseen[100]; !pending {
+		t.Fatal("unseen action was not held for automatic mark seen")
+	}
+
+	cmd, consumed := v.Update(postingSeenMsg{boxID: 1, sourceKind: mail.KindBox, postingID: 100})
+	if !consumed || cmd == nil {
+		t.Fatal("automatic mark seen completion should start the unseen action")
+	}
+	msg := runCmd(cmd)
+	if _, ok := msg.(postingUnseenMsg); !ok {
+		t.Fatalf("deferred unseen command returned %#v", msg)
+	}
+	if recorded.path != "/postings/unseen.json" {
+		t.Errorf("request path = %q, want /postings/unseen.json", recorded.path)
+	}
+}
+
 func TestMailViewPaperTrailKeyMovesOpenThreadAndReturnsToImbox(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 	v.boxIndex = 1 // The Feed
@@ -2524,8 +2600,8 @@ func TestMailViewHelpBindingsInThread(t *testing.T) {
 	v := mailWithPostings()
 	v.inThread = true
 	bindings := v.HelpBindings()
-	if len(bindings) != 3 || bindings[0].key != "r" || bindings[1].key != "f" || bindings[2].key != "p" || bindings[2].desc != "paper trail" {
-		t.Errorf("thread mode should offer reply, forward, and paper trail, got %v", bindings)
+	if len(bindings) != 4 || bindings[0].key != "r" || bindings[1].key != "f" || bindings[2].key != "p" || bindings[2].desc != "paper trail" || bindings[3].key != "u" || bindings[3].desc != "mark unseen" {
+		t.Errorf("thread mode should offer reply, forward, paper trail, and mark unseen, got %v", bindings)
 	}
 }
 

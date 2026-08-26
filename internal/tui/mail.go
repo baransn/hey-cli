@@ -158,6 +158,19 @@ type postingSeenMsg struct {
 	err        error
 }
 
+type postingUnseenMsg struct {
+	boxID      int64
+	sourceKind mail.Kind
+	postingID  int64
+	err        error
+}
+
+type unseenRequest struct {
+	boxID      int64
+	sourceKind mail.Kind
+	postingID  int64
+}
+
 // screenerCountLoadedMsg is the Screener's count read again, and with it the signed
 // stream name HEY serves alongside it. Carrying the name is what lets a closed stream be
 // opened again: this read is reachable from ctrl+r and from the doorbell, and the read
@@ -212,12 +225,14 @@ type mailView struct {
 	searchList             contentList
 	searchActive           bool
 	searchQuery            string
-	searchNextPage         int    // the page of matches after the ones on screen, zero at the last
-	searchLoadingMore      bool   // a page of matches is already on its way
-	screenerCount          int    // senders waiting in The Screener
-	lastBulkReplyID        int64  // delayed delivery currently available for undo
-	pendingMutations       int    // writes that must finish before changing the account context
-	notice                 string // one-shot confirmation shown above the posting list
+	searchNextPage         int                     // the page of matches after the ones on screen, zero at the last
+	searchLoadingMore      bool                    // a page of matches is already on its way
+	screenerCount          int                     // senders waiting in The Screener
+	lastBulkReplyID        int64                   // delayed delivery currently available for undo
+	pendingMutations       int                     // writes that must finish before changing the account context
+	openingSeen            map[int64]struct{}      // automatic mark-seen requests still in flight, by posting
+	pendingUnseen          map[int64]unseenRequest // unseen requests held until each posting's automatic mark-seen finishes
+	notice                 string                  // one-shot confirmation shown above the posting list
 	requests               requestLane[mailRequestKind]
 	sourceRequestID        uint64
 	folderDiscoveryErr     string
@@ -565,16 +580,34 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 
 	case postingSeenMsg:
 		v.finishMutation()
+		var unseenCmd tea.Cmd
+		if _, opening := v.openingSeen[msg.postingID]; opening {
+			delete(v.openingSeen, msg.postingID)
+			if request, pending := v.pendingUnseen[msg.postingID]; pending {
+				delete(v.pendingUnseen, msg.postingID)
+				unseenCmd = v.markPostingUnseen(request)
+			}
+		}
 		if msg.err != nil {
 			v.noteFailure("Could not mark thread as seen", msg.err)
-			return nil, true
+			return unseenCmd, true
 		}
 		if msg.boxID == v.currentBoxID() && msg.sourceKind == v.currentSourceKind() {
 			if idx := v.postingIndex(msg.postingID); idx >= 0 {
 				v.postingList.markSeen(idx)
 			}
 		}
-		return nil, true
+		return unseenCmd, true
+
+	case postingUnseenMsg:
+		v.finishMutation()
+		if msg.err != nil {
+			return func() tea.Msg { return errMsg{msg.err} }, true
+		}
+		if msg.boxID != v.currentBoxID() || msg.sourceKind != v.currentSourceKind() {
+			return nil, true
+		}
+		return v.returnToImbox(), true
 
 	case folderActionDoneMsg:
 		v.finishMutation()
@@ -729,7 +762,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		return v.modal.helpBindings()
 	}
 	if v.inThread {
-		bindings := []helpBinding{{"r", "reply"}, {"f", "forward"}, {"p", "paper trail"}}
+		bindings := []helpBinding{{"r", "reply"}, {"f", "forward"}, {"p", "paper trail"}, {"u", "mark unseen"}}
 		if len(v.attachments) > 0 {
 			bindings = append(bindings,
 				helpBinding{"[", "previous attachment"},
@@ -971,6 +1004,8 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		case "p":
 			return v.moveOpenThreadToPaperTrail()
+		case "u":
+			return v.markOpenThreadUnseen()
 		case "[":
 			v.moveAttachmentCursor(-1)
 			return nil
@@ -1510,10 +1545,38 @@ func (v *mailView) markPostingSeen(boxID, postingID int64) tea.Cmd {
 		return nil
 	}
 	sourceKind := v.currentSourceKind()
+	if v.openingSeen == nil {
+		v.openingSeen = make(map[int64]struct{})
+	}
+	v.openingSeen[postingID] = struct{}{}
 	v.pendingMutations++
 	return func() tea.Msg {
 		err := v.vc.sdk.Postings().MarkSeen(v.vc.ctx, []int64{postingID})
 		return postingSeenMsg{boxID: boxID, sourceKind: sourceKind, postingID: postingID, err: err}
+	}
+}
+
+func (v *mailView) markOpenThreadUnseen() tea.Cmd {
+	postingID := v.openThreadPostingID()
+	if postingID == 0 {
+		return nil
+	}
+	request := unseenRequest{boxID: v.currentBoxID(), sourceKind: v.currentSourceKind(), postingID: postingID}
+	if _, opening := v.openingSeen[postingID]; opening {
+		if v.pendingUnseen == nil {
+			v.pendingUnseen = make(map[int64]unseenRequest)
+		}
+		v.pendingUnseen[postingID] = request
+		return nil
+	}
+	return v.markPostingUnseen(request)
+}
+
+func (v *mailView) markPostingUnseen(request unseenRequest) tea.Cmd {
+	v.pendingMutations++
+	return func() tea.Msg {
+		err := v.vc.sdk.Postings().MarkUnseen(v.vc.ctx, []int64{request.postingID})
+		return postingUnseenMsg{boxID: request.boxID, sourceKind: request.sourceKind, postingID: request.postingID, err: err}
 	}
 }
 
