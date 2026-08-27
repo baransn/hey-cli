@@ -39,6 +39,8 @@ func threadEntriesServer(t *testing.T, pages [][]int64, bodies map[int64]string)
 		w.Header().Set("Content-Type", "application/json")
 
 		switch {
+		case r.URL.Path == "/topics/7.json":
+			fmt.Fprint(w, `{"id":7,"account_id":9}`)
 		case r.URL.Path == "/topics/7/entries.json":
 			reads.mu.Lock()
 			reads.entries++

@@ -17,6 +17,7 @@ import (
 
 	attachmentfiles "github.com/basecamp/hey-cli/internal/attachments"
 	"github.com/basecamp/hey-cli/internal/config"
+	"github.com/basecamp/hey-cli/internal/messagecache"
 	"github.com/basecamp/hey-cli/internal/terminal"
 	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
@@ -45,8 +46,9 @@ func (r OpenRequest) valid() bool {
 
 // Options configures the TUI's initial destination.
 type Options struct {
-	Open     OpenRequest
-	Instance string
+	Open          OpenRequest
+	Instance      string
+	MessageReader *messagecache.Reader
 }
 
 // --- Model ---
@@ -56,6 +58,7 @@ type model struct {
 	height         int
 	vc             *viewContext
 	rootSDK        *hey.Client
+	messageReader  *messagecache.Reader
 	cancel         context.CancelFunc
 	theme          Theme
 	styles         styles
@@ -135,10 +138,18 @@ type model struct {
 }
 
 func newModel() model {
-	return newModelWithMailAccounts(nil, nil, "all", Watchers{}, tuikeymap.Defaults())
+	return newModelWithMailAccounts(nil, nil, "all")
 }
 
-func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watchers Watchers, keys ...tuikeymap.Map) model {
+func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, supplied ...Watchers) model {
+	watchers := Watchers{}
+	if len(supplied) > 0 {
+		watchers = supplied[0]
+	}
+	return newModelWithMessageReader(rootSDK, sdk, selected, watchers, nil)
+}
+
+func newModelWithMessageReader(rootSDK, sdk *hey.Client, selected string, watchers Watchers, reader *messagecache.Reader, keys ...tuikeymap.Map) model {
 	theme := ResolveTheme()
 	applyTheme(theme)
 	s := newStyles()
@@ -148,7 +159,7 @@ func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watcher
 	if len(keys) > 0 && !keys[0].Empty() {
 		keymap = keys[0]
 	}
-	vc := newViewContext(ctx, rootSDK, sdk, s)
+	vc := newViewContext(ctx, rootSDK, sdk, s, reader)
 	vc.keys = keymap
 	mv := newMailView(vc)
 	ov := newContactsView(vc)
@@ -163,6 +174,7 @@ func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watcher
 	return model{
 		vc:                  vc,
 		rootSDK:             rootSDK,
+		messageReader:       reader,
 		cancel:              cancel,
 		theme:               theme,
 		styles:              s,
@@ -188,12 +200,13 @@ func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watcher
 	}
 }
 
-func newViewContext(ctx context.Context, rootSDK, sdk *hey.Client, styles styles) *viewContext {
+func newViewContext(ctx context.Context, rootSDK, sdk *hey.Client, styles styles, reader *messagecache.Reader) *viewContext {
 	return &viewContext{
 		rootSDK:       rootSDK,
 		sdk:           sdk,
 		ctx:           ctx,
 		styles:        styles,
+		messageReader: reader,
 		imageRenderer: environmentImageRenderer(),
 		imageFetcher:  newTrustedImageFetcher(sdk),
 		saveAttachment: func(ctx context.Context, destination, sourceURL string, force bool) (int64, error) {
@@ -603,7 +616,7 @@ func (m model) applyMailAccount(account mailAccountChoice, client *hey.Client) (
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel stored, called on switch or quit
 	m.cancel = cancel
 	keys := m.vc.keys
-	m.vc = newViewContext(ctx, m.rootSDK, client, m.styles)
+	m.vc = newViewContext(ctx, m.rootSDK, client, m.styles, m.messageReader)
 	m.vc.keys = keys
 	m.vc.width = m.width
 	m.vc.height = m.contentHeight()
@@ -1438,7 +1451,7 @@ func (m model) handleSubnavKey(msg tea.KeyPressMsg) tea.Cmd {
 // interactive account switching, the live watchers, and an optional initial destination.
 func Run(rootSDK, sdk *hey.Client, selected string, watchers Watchers, options Options, keys ...tuikeymap.Map) error {
 	calibrateWidths(os.Stdin, os.Stdout)
-	m := newModelWithMailAccounts(rootSDK, sdk, selected, watchers, keys...)
+	m := newModelWithMessageReader(rootSDK, sdk, selected, watchers, options.MessageReader, keys...)
 	if options.Open.valid() {
 		request := options.Open
 		m.pendingOpen = &request

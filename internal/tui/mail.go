@@ -3376,13 +3376,50 @@ var tuiThreadLimits = func() threadload.Limits {
 	return limits
 }()
 
+type tuiCachedThreadSource struct {
+	threadload.Source
+	view      *mailView
+	accountID int64
+}
+
+func (s tuiCachedThreadSource) Message(ctx context.Context, entryID int64) (*generated.Message, error) {
+	fetch := func(ctx context.Context) (*generated.Message, error) {
+		return s.Source.Message(ctx, entryID)
+	}
+	message, _, err := s.view.vc.messageReader.Message(ctx, s.accountID, entryID, fetch)
+	return message, err
+}
+
+func (v *mailView) threadSource(ctx context.Context, topicID int64) (threadload.Source, error) {
+	source := threadload.NewSDKSource(v.vc.sdk)
+	if v.vc.messageReader == nil {
+		return source, nil
+	}
+	accountID, scoped := v.vc.sdk.AccountID()
+	if !scoped || accountID <= 0 {
+		topic, err := v.vc.sdk.Topics().Get(ctx, topicID)
+		if err != nil {
+			return nil, err
+		}
+		if topic == nil || topic.AccountId <= 0 {
+			return nil, fmt.Errorf("topic %d did not identify its mail account", topicID)
+		}
+		accountID = topic.AccountId
+	}
+	return tuiCachedThreadSource{Source: source, view: v, accountID: accountID}, nil
+}
+
 // fetchTopic reads a whole thread through threadload — every page of the index, every
 // body within the limits — and then its inline images within the image budget. A
 // thread read only in part is shown with a notice rather than refused: the reader is
 // looking at it, and can see what is missing.
 func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topicID, postingID int64, title string) tea.Cmd {
 	return func() tea.Msg {
-		thread, err := threadload.Load(ctx, threadload.NewSDKSource(v.vc.sdk), threadload.Request{
+		source, err := v.threadSource(ctx, topicID)
+		if err != nil {
+			return topicLoadedMsg{requestID: requestID, boxID: boxID, topicID: topicID, title: title, err: err}
+		}
+		thread, err := threadload.Load(ctx, source, threadload.Request{
 			TopicID: topicID,
 			Hydrate: true,
 			Limits:  tuiThreadLimits,
@@ -3442,6 +3479,17 @@ func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topi
 			complete:    thread.Complete(),
 		}
 	}
+}
+
+func (v *mailView) readMessage(ctx context.Context, accountID, messageID int64) (*generated.Message, error) {
+	fetch := func(ctx context.Context) (*generated.Message, error) {
+		return v.vc.sdk.Messages().Get(ctx, messageID)
+	}
+	if v.vc.messageReader == nil || accountID <= 0 {
+		return fetch(ctx)
+	}
+	message, _, err := v.vc.messageReader.Message(ctx, accountID, messageID, fetch)
+	return message, err
 }
 
 // --- Entry rendering ---

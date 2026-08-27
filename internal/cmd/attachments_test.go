@@ -35,6 +35,8 @@ func attachmentServer(t *testing.T) (*httptest.Server, *attachmentServerState) {
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/topics/42.json":
+			_, _ = w.Write([]byte(`{"id":42,"account_id":9}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/topics/42/entries.json":
 			state.mu.Lock()
 			state.entryReads++
@@ -203,6 +205,8 @@ func TestAttachmentsFollowsTheCursorThroughALongThread(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/topics/42.json":
+			_, _ = fmt.Fprint(w, `{"id":42,"account_id":9}`)
 		case r.URL.Path == "/topics/42/entries.json":
 			reads.mu.Lock()
 			reads.entries++

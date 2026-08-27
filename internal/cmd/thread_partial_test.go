@@ -32,6 +32,8 @@ func partialThreadServer(t *testing.T, pages [][]int64, missing ...int64) (*http
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.URL.Path == "/topics/7.json":
+			fmt.Fprint(w, `{"id":7,"account_id":9}`)
 		case r.URL.Path == "/topics/7/entries.json":
 			mu.Lock()
 			reads.entries++
@@ -354,6 +356,8 @@ func TestThreadsStopOnAServerError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/topics/7.json":
+			fmt.Fprint(w, `{"id":7,"account_id":9}`)
 		case "/topics/7/entries.json":
 			fmt.Fprint(w, `[{"id":13,"kind":"message"},{"id":12,"kind":"message"},{"id":11,"kind":"message"}]`)
 		default:
@@ -382,6 +386,8 @@ func TestThreadsMarkAnOversizedMessageOverLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/topics/7.json":
+			fmt.Fprint(w, `{"id":7,"account_id":9}`)
 		case "/topics/7/entries.json":
 			fmt.Fprint(w, `[{"id":12,"kind":"message"},{"id":11,"kind":"message"}]`)
 		case "/messages/12.json":

@@ -332,6 +332,8 @@ func TestBoxCommandCarriesAThreadIDThatThreadsReads(t *testing.T) {
 		switch r.URL.Path {
 		case "/imbox.json":
 			_, _ = io.WriteString(w, `{"id":1,"kind":"imbox","name":"Imbox","postings":[{"id":1220478425,"app_url":"https://app.hey.com/topics/2080632163","summary":"Studio invoice"}]}`)
+		case "/topics/2080632163.json":
+			_, _ = io.WriteString(w, `{"id":2080632163,"account_id":9}`)
 		case "/topics/2080632163/entries.json":
 			_, _ = io.WriteString(w, `[{"id":55,"summary":"Studio invoice"}]`)
 		case "/messages/55.json":
@@ -366,7 +368,10 @@ func TestBoxCommandCarriesAThreadIDThatThreadsReads(t *testing.T) {
 	if _, err := runJSONCommand(t, handler, "thread", "read", threadID); err != nil {
 		t.Fatalf("execute threads %s: %v", threadID, err)
 	}
-	if got, want := paths[1], "/topics/2080632163/entries.json"; got != want {
+	if got, want := paths[1], "/topics/2080632163.json"; got != want {
+		t.Errorf("threads resolved %s, want %s", got, want)
+	}
+	if got, want := paths[2], "/topics/2080632163/entries.json"; got != want {
 		t.Errorf("threads read %s, want %s", got, want)
 	}
 }

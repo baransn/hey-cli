@@ -7,6 +7,7 @@ import (
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
+	"github.com/basecamp/hey-cli/internal/messagecache"
 	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
@@ -25,6 +26,7 @@ type viewContext struct {
 	ctx                  context.Context
 	styles               styles
 	keys                 tuikeymap.Map
+	messageReader        *messagecache.Reader
 	imageRenderer        imageRenderer
 	imageFetcher         imageFetcher
 	saveAttachment       attachmentSaveFunc

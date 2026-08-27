@@ -107,6 +107,13 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 
+			messageCache, messageReader = nil, nil
+			if commandUsesMessageCache(cmd) {
+				if err := configureMessageCache(); err != nil {
+					return err
+				}
+			}
+
 			cleanupUpgradeSidecars()
 
 			if os.Getenv("HEY_DEBUG") != "" && verboseFlag == 0 {
@@ -197,6 +204,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newShareCommand().cmd)
 	root.AddCommand(newUnshareCommand().cmd)
 	root.AddCommand(newAttachmentCommand())
+	root.AddCommand(newCacheCommand())
 	root.AddCommand(newReplyCommand().cmd)
 	root.AddCommand(newBulkReplyCommand().cmd)
 	root.AddCommand(newForwardCommand().cmd)
@@ -242,7 +250,7 @@ func commandSkipsCredentialMigration(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "skill":
+	case "cache", "skill":
 		return true
 	case "setup":
 		return len(parts) > 2 // the wizard itself persists onboarded; subcommands touch only agent files
@@ -257,7 +265,9 @@ func commandUsesAccountScope(cmd *cobra.Command) bool {
 		return true
 	}
 	switch parts[1] {
-	case "account", "auth", "commands", "config", "doctor", "login", "logout", "setup", "shell-completion", "skill", "upgrade", "version":
+	// omarchy is exempt because its bar-status must never fail: it selects the
+	// configured account itself and treats a failed selection as a dark indicator.
+	case "account", "auth", "cache", "commands", "config", "doctor", "login", "logout", "omarchy", "setup", "shell-completion", "skill", "upgrade", "version":
 		return false
 	default:
 		return true
@@ -511,6 +521,19 @@ func isCobraParseError(err error) bool {
 	return false
 }
 
+func commandUsesMessageCache(cmd *cobra.Command) bool {
+	parts := strings.Fields(cmd.CommandPath())
+	if len(parts) < 2 {
+		return false
+	}
+	switch parts[1] {
+	case "attachments", "cache", "hey", "threads", "tui":
+		return true
+	default:
+		return false
+	}
+}
+
 func statsOption() output.ResponseOption {
 	if !statsFlag {
 		return func(*output.Response) {}
@@ -521,10 +544,14 @@ func statsOption() output.ResponseOption {
 		requests = sdkStats.RequestCount()
 		latency = sdkStats.TotalLatency()
 	}
-	return output.WithMeta("stats", map[string]any{
+	stats := map[string]any{
 		"requests":   requests,
 		"latency_ms": latency.Milliseconds(),
-	})
+	}
+	if cache := cacheStats(); cache != nil {
+		stats["message_cache"] = cache
+	}
+	return output.WithMeta("stats", stats)
 }
 
 // writeOK wraps writer.OK and always injects statsOption() so every command

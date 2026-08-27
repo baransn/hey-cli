@@ -38,7 +38,9 @@ func newConfigSetCommand() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "Set a configuration value in the global config",
 		Example: `  hey config set base_url http://app.hey.localhost:3003
-  hey config set base_url https://app.hey.com`,
+  hey config set base_url https://app.hey.com
+  hey config set message_cache.ttl 30d
+  hey config set message_cache.max_size 256MiB`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, value := args[0], args[1]
@@ -51,6 +53,10 @@ func newConfigSetCommand() *cobra.Command {
 				if err := cfg.SaveBaseURL(cfg.BaseURL); err != nil {
 					return err
 				}
+			case "message_cache.ttl", "message_cache.max_size":
+				if err := cfg.SaveMessageCacheSetting(key, value); err != nil {
+					return err
+				}
 			case "onboarded":
 				onboarded, err := strconv.ParseBool(value)
 				if err != nil {
@@ -60,7 +66,7 @@ func newConfigSetCommand() *cobra.Command {
 					return err
 				}
 			default:
-				return apierr.ErrUsage(fmt.Sprintf("unknown config key: %s (available: base_url, onboarded)", key))
+				return apierr.ErrUsage(fmt.Sprintf("unknown config key: %s (available: base_url, message_cache.ttl, message_cache.max_size, onboarded)", key))
 			}
 
 			summary := fmt.Sprintf("Set %s = %s", key, value)
@@ -164,6 +170,16 @@ func newConfigShowCommand() *cobra.Command {
 					"key":    "onboarded",
 					"value":  strconv.FormatBool(cfg.Onboarded),
 					"source": "global",
+				},
+				{
+					"key":    "message_cache.ttl",
+					"value":  cfg.MessageCache.Resolved().TTL,
+					"source": string(cfg.SourceOf("message_cache.ttl")),
+				},
+				{
+					"key":    "message_cache.max_size",
+					"value":  cfg.MessageCache.Resolved().MaxSize,
+					"source": string(cfg.SourceOf("message_cache.max_size")),
 				},
 			}
 			if local := cfg.LocalConfig(); local != nil {
