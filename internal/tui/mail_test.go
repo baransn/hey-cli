@@ -2599,10 +2599,13 @@ func TestMailViewAlwaysRendersAttachmentPanelAndTextMarker(t *testing.T) {
 	})
 
 	view := v.View()
-	for _, want := range []string{"Image: ", "Attachments", "chart.png", "image/png", "1.5 KB"} {
+	for _, want := range []string{"▧ chart.png", "Attachments", "chart.png", "image/png", "1.5 KB"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("thread view does not contain %q: %q", want, view)
 		}
+	}
+	if strings.Contains(view, "/rails/blobs/chart.png") {
+		t.Errorf("text fallback exposes the image URL: %q", view)
 	}
 	if strings.ContainsRune(view, placeholder) {
 		t.Errorf("text fallback contains an invisible Kitty placeholder: %q", view)

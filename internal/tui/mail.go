@@ -2915,7 +2915,7 @@ func (v *mailView) renderEntries(entries []mail.Entry) (string, []int) {
 		}
 		switch {
 		case !e.Body.IsEmpty():
-			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryBody.Render(markdown.Render(e.Body, sepWidth)))
+			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryBody.Render(markdown.RenderReader(e.Body, sepWidth)))
 		case e.BodyState == string(threadload.StateOverLimit), e.BodyState == string(threadload.StateFailed):
 			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryDate.Render("(body not read: "+e.BodyState+")"))
 		}
