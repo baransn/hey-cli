@@ -23,7 +23,10 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 		t.Errorf("list previous aliases = %q, want k/up", got)
 	}
 	if got := keys.Primary(ActionMailListLabels); got != "y" {
-		t.Errorf("label membership primary = %q, want y", got)
+		t.Errorf("list label membership primary = %q, want y", got)
+	}
+	if got := keys.Primary(ActionMailReaderLabels); got != "y" {
+		t.Errorf("reader label membership primary = %q, want y", got)
 	}
 	if got := keys.Primary(ActionMailListCollections); got != "Y" {
 		t.Errorf("collection membership primary = %q, want Y", got)
@@ -36,6 +39,12 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 	}
 	if got := keys.Primary(ActionMailLabels); got != "7" {
 		t.Errorf("label navigation primary = %q, want 7", got)
+	}
+	if got := keys.Label(ActionMailLabelMembershipFocusChoices); got != "tab/down" {
+		t.Errorf("label choices focus aliases = %q, want tab/down", got)
+	}
+	if got := keys.Primary(ActionMailLabelMembershipFocusFilter); got != "/" {
+		t.Errorf("label filter focus primary = %q, want /", got)
 	}
 	if got := keys.Keys(ActionMailListClearLimit); len(got) != 0 {
 		t.Errorf("clear limit defaults = %v, want unbound", got)

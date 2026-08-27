@@ -210,6 +210,7 @@ func TestMailPickerRemapsRetireOldNavigationKeys(t *testing.T) {
 		}},
 		{"label membership", tuikeymap.ActionMailLabelMembershipNext, func() (modal, func() int) {
 			picker := newFolderPicker([]mail.Posting{posting}, sources)
+			picker.focusChoices()
 			return picker, func() int { return picker.cursor }
 		}},
 		{"cover", tuikeymap.ActionMailCoverPickerNext, func() (modal, func() int) {
@@ -397,8 +398,8 @@ func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
 		if _, stays := picker.handleKey(view, keyPress("enter")); !stays {
 			t.Error("the retired label-create key closed the form")
 		}
-		if cmd, stays := picker.handleKey(view, keyPress("z")); stays || cmd == nil {
-			t.Error("the remapped label-create key did not submit")
+		if cmd, stays := picker.handleKey(view, keyPress("z")); !stays || cmd == nil || !picker.createBusy {
+			t.Error("the remapped label-create key did not submit inline")
 		}
 	})
 

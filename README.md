@@ -265,15 +265,20 @@ to an index, fetching a bounded number of pages when necessary. Use `l` for a me
 local limit over loaded rows, while `/` starts a distinct server search. Enter opens a
 thread; `r` replies, `f` forwards, `m` moves, `y` manages labels, `Y` manages collections,
 `u` marks unseen, `i` moves to the Imbox, `t` trashes, `s` marks spam, `-` ignores, and `+`
-stops ignoring. Select threads with Space and press `b` (or Ctrl+B) to preview every
-bulk-reply recipient before writing and sending one reply to all selected threads. A
-delayed bulk reply can be recalled with `U` while HEY's undo window remains open. Search
-results retain the matching-message summary and grow like every other list. Inside the
-reader, `a` moves the open thread to Set Aside, `p` moves it to Paper Trail, and `u` returns
-it to the Imbox as unseen. While writing a new message, reply, or forward, press Ctrl+T to
-open the searchable Snippets picker. HEY never chooses a default: Enter inserts the
-selected snippet at the body cursor, Escape returns without changing the draft, and the
-picker can be reopened to insert another.
+stops ignoring. Labels appear as compact badges before the sender on each posting row.
+Select threads with Space and press `b` (or Ctrl+B) to preview every bulk-reply recipient
+before writing and sending one reply to all selected threads. A delayed bulk reply can be
+recalled with `U` while HEY's undo window remains open. Search results retain the
+matching-message summary and grow like every other list. Inside the reader, thread labels
+appear below the subject; `y` manages them, `a` moves the open thread to Set Aside, `p`
+moves it to Paper Trail, and `u` returns it to the Imbox as unseen. The label picker starts
+in **Filter Labels**: type a case-insensitive substring, press Tab or Down for the choices,
+Space to stage membership, and Enter to save. Creating a label happens inline; after HEY
+creates and applies it, the checked label remains selected in the open picker. While
+writing a new message, reply, or forward, press Ctrl+T to open the searchable Snippets
+picker. HEY never chooses a default: Enter inserts the selected snippet at the body cursor,
+Escape returns without changing the draft, and the picker can be reopened to insert
+another.
 
 The mail list follows the server. HEY tells the TUI when a box changed over the same
 Action Cable connection `hey watch` uses, and the box on screen is read again a moment
@@ -330,6 +335,7 @@ in the global `~/.config/hey-cli/config.json` (never a repository's `.hey/config
   "tui": {
     "keybindings": {
       "mail.reader.set_aside": ["a"],
+      "mail.reader.labels": ["y"],
       "mail.reader.mark_unseen": ["U"],
       "mail.reader.half_page_up": ["u", "ctrl+u"],
       "mail.list.reply_later": ["R"],

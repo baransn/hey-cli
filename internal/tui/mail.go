@@ -292,6 +292,19 @@ type folderChangesDoneMsg struct {
 	results    []folderChangeResult
 }
 
+type folderCreatedMsg struct {
+	picker       *folderPicker
+	sourceID     int64
+	sourceKind   mail.Kind
+	name         string
+	postingIDs   []int64
+	knownIDs     map[int64]struct{}
+	folders      []mail.Source
+	createErr    error
+	discoveryErr error
+	mutation     bool
+}
+
 type collectionActionDoneMsg struct {
 	action     string
 	sourceID   int64
@@ -318,6 +331,7 @@ type mailView struct {
 	topicID                  int64
 	topicPostingID           int64
 	topicName                string
+	topicFolders             []mail.Folder
 	openedThreadReturnPlace  threadReturnPlace
 	pendingUnseenReturnPlace threadReturnPlace
 	unseenReturnPages        int
@@ -955,13 +969,51 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		v.restoreUnseenReturnPlace(msg.postingID)
 		return v.returnToImbox(), true
 
+	case folderCreatedMsg:
+		if msg.mutation {
+			v.finishMutation()
+		}
+		picker := modalOf[*folderPicker](v)
+		active := picker != nil && picker == msg.picker
+		if msg.createErr != nil {
+			if active {
+				picker.creationFailed(msg.createErr)
+			} else {
+				v.noteFailure("Could not create label", msg.createErr)
+			}
+			return nil, true
+		}
+		if msg.discoveryErr != nil {
+			if active {
+				picker.discoveryFailed(msg.discoveryErr)
+			}
+			v.notice = terminal.SanitizeLine(errorNotice("Label created; could not refresh labels", msg.discoveryErr))
+			return nil, true
+		}
+		created, err := newlyCreatedFolder(msg.folders, msg.knownIDs, msg.name)
+		if err != nil {
+			if active {
+				picker.discoveryFailed(err)
+			}
+			v.notice = terminal.SanitizeLine(errorNotice("Label created; could not refresh labels", err))
+			return nil, true
+		}
+		v.replaceFolderSources(msg.folders)
+		if msg.sourceID == v.currentBoxID() && msg.sourceKind == v.currentSourceKind() {
+			v.applyFolderChange(folderChange{kind: folderChangeAdd, folder: created, name: created.Name, postingIDs: msg.postingIDs})
+		}
+		if active {
+			picker.reconciled(v.boxes, created)
+		}
+		v.notice = "Created label " + terminal.SanitizeLine(created.Name)
+		return v.scheduleVisiblePrefetch(), true
+
 	case folderChangesDoneMsg:
 		v.finishMutation()
 		if msg.sourceID != v.currentBoxID() || msg.sourceKind != v.currentSourceKind() {
 			return nil, true
 		}
 		succeeded := 0
-		created := false
 		var failed []string
 		var firstErr error
 		for _, result := range msg.results {
@@ -973,7 +1025,6 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 				continue
 			}
 			succeeded++
-			created = created || result.change.kind == folderChangeCreate
 			v.applyFolderChange(result.change)
 		}
 		switch {
@@ -983,9 +1034,6 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.notice = truncateToWidth(fmt.Sprintf("Labels partly updated for %d %s · failed: %s", msg.targets, tuiThreadNoun(msg.targets), strings.Join(failed, ", ")), max(v.vc.width-2, 40))
 		default:
 			v.notice = fmt.Sprintf("Labels updated for %d %s", msg.targets, tuiThreadNoun(msg.targets))
-		}
-		if created {
-			return v.requestSources(), true
 		}
 		if succeeded > 0 && v.currentSourceKind() == mail.KindFolder {
 			if source := v.currentSource(); source != nil {
@@ -1212,6 +1260,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		actions := []string{
 			tuikeymap.ActionMailReaderReply,
 			tuikeymap.ActionMailReaderForward,
+			tuikeymap.ActionMailReaderLabels,
 			tuikeymap.ActionMailReaderSetAside,
 			tuikeymap.ActionMailReaderPaperTrail,
 			tuikeymap.ActionMailReaderMarkUnseen,
@@ -1562,6 +1611,8 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 			if v.topicID != 0 {
 				return v.loadForwardContext(v.topicID, v.topicName)
 			}
+		case tuikeymap.ActionMailReaderLabels:
+			return v.startReaderFolderPicker()
 		case tuikeymap.ActionMailReaderSetAside:
 			return v.moveOpenThreadToSetAside()
 		case tuikeymap.ActionMailReaderPaperTrail:
@@ -2510,6 +2561,10 @@ func (v *mailView) openLoadedTopic(msg topicLoadedMsg) tea.Cmd {
 	v.topicID = msg.topicID
 	v.topicPostingID = msg.postingID
 	v.topicName = msg.title
+	v.topicFolders = nil
+	if posting := v.openedPosting(msg.postingID); posting != nil {
+		v.topicFolders = slices.Clone(posting.Folders)
+	}
 	v.entries = msg.entries
 	v.attachments = msg.attachments
 	v.attachmentCursor = 0
@@ -2764,6 +2819,25 @@ func (v *mailView) rebuildTopicContent() {
 	v.topicViewport.SetContent(v.topicContent)
 }
 
+func (v *mailView) setTopicFolders(folders []mail.Folder) {
+	oldRows := 0
+	if len(v.topicFolders) > 0 {
+		oldRows = 1
+	}
+	newRows := 0
+	if len(folders) > 0 {
+		newRows = 1
+	}
+	yOffset, xOffset := v.topicViewport.YOffset(), v.topicViewport.XOffset()
+	v.topicFolders = slices.Clone(folders)
+	v.rebuildTopicContent()
+	if yOffset > 0 {
+		yOffset += newRows - oldRows
+	}
+	v.topicViewport.SetYOffset(yOffset)
+	v.topicViewport.SetXOffset(xOffset)
+}
+
 func (v *mailView) clearReaderSearch() {
 	if v.readerQuery != "" {
 		v.topicContent = v.readerDocument.content
@@ -3008,8 +3082,29 @@ func (v *mailView) startFolderPicker() tea.Cmd {
 	if len(postings) == 0 {
 		return nil
 	}
-	v.openModal(newFolderPicker(postings, v.boxes))
-	return nil
+	picker := newFolderPicker(postings, v.boxes)
+	v.openModal(picker)
+	return picker.focusFilter()
+}
+
+func (v *mailView) startReaderFolderPicker() tea.Cmd {
+	if v.folderDiscoveryErr != "" {
+		v.notice = "Retrying labels…"
+		return v.requestSources()
+	}
+	postingID := v.openThreadPostingID()
+	if postingID == 0 {
+		v.notice = "This item does not identify an email thread"
+		return nil
+	}
+	posting := mail.Posting{ID: postingID, TopicID: v.topicID, Name: v.topicName}
+	if opened := v.openedPosting(postingID); opened != nil {
+		posting = *opened
+	}
+	posting.Folders = slices.Clone(v.topicFolders)
+	picker := newFolderPicker([]mail.Posting{posting}, v.boxes)
+	v.openModal(picker)
+	return picker.focusFilter()
 }
 
 func (v *mailView) postingsWithIDs(ids []int64) []mail.Posting {
@@ -3043,13 +3138,103 @@ func (v *mailView) applyFolderChanges(changes []folderChange, targetCount int) t
 				err = v.vc.sdk.Postings().Unfile(v.vc.ctx, change.folder.ID, change.postingIDs...)
 			case folderChangeRemoveAll:
 				err = v.vc.sdk.Postings().Unfile(v.vc.ctx, 0, change.postingIDs...)
-			case folderChangeCreate:
-				err = v.vc.sdk.Postings().CreateFolder(v.vc.ctx, change.name, change.postingIDs...)
 			}
 			results = append(results, folderChangeResult{change: change, err: err})
 		}
 		return folderChangesDoneMsg{sourceID: sourceID, sourceKind: sourceKind, targets: targetCount, results: results}
 	}
+}
+
+func (v *mailView) createFolderFromPicker(picker *folderPicker, name string) tea.Cmd {
+	sourceID, sourceKind := v.currentSourceIdentity()
+	postingIDs := slices.Clone(picker.allPostingIDs())
+	knownIDs := cloneIDSet(picker.knownIDs)
+	ctx, sdk := v.vc.ctx, v.vc.sdk
+	v.pendingMutations++
+	return func() tea.Msg {
+		message := folderCreatedMsg{
+			picker: picker, sourceID: sourceID, sourceKind: sourceKind, name: name,
+			postingIDs: postingIDs, knownIDs: knownIDs, mutation: true,
+		}
+		if err := sdk.Postings().CreateFolder(ctx, name, postingIDs...); err != nil {
+			message.createErr = err
+			return message
+		}
+		message.folders, message.discoveryErr = discoverFolderSources(ctx, sdk)
+		return message
+	}
+}
+
+func (v *mailView) retryCreatedFolderDiscovery(picker *folderPicker) tea.Cmd {
+	sourceID, sourceKind := v.currentSourceIdentity()
+	postingIDs := slices.Clone(picker.allPostingIDs())
+	knownIDs := cloneIDSet(picker.knownIDs)
+	name := picker.createName
+	ctx, sdk := v.vc.ctx, v.vc.sdk
+	return func() tea.Msg {
+		folders, err := discoverFolderSources(ctx, sdk)
+		return folderCreatedMsg{
+			picker: picker, sourceID: sourceID, sourceKind: sourceKind, name: name,
+			postingIDs: postingIDs, knownIDs: knownIDs, folders: folders, discoveryErr: err,
+		}
+	}
+}
+
+func discoverFolderSources(ctx context.Context, sdk *hey.Client) ([]mail.Source, error) {
+	folders, err := internalfolders.List(ctx, sdk)
+	if err != nil {
+		return nil, err
+	}
+	sources := make([]mail.Source, len(folders))
+	for i, folder := range folders {
+		sources[i] = mail.Source{Kind: mail.KindFolder, ID: folder.ID, Name: folder.Name, AppURL: folder.AppURL}
+	}
+	return sources, nil
+}
+
+func cloneIDSet(ids map[int64]struct{}) map[int64]struct{} {
+	cloned := make(map[int64]struct{}, len(ids))
+	for id := range ids {
+		cloned[id] = struct{}{}
+	}
+	return cloned
+}
+
+func newlyCreatedFolder(folders []mail.Source, knownIDs map[int64]struct{}, name string) (mail.Source, error) {
+	var newFolders, exact []mail.Source
+	for _, folder := range folders {
+		if folder.Kind != mail.KindFolder {
+			continue
+		}
+		if _, known := knownIDs[folder.ID]; known {
+			continue
+		}
+		newFolders = append(newFolders, folder)
+		if folder.Name == name {
+			exact = append(exact, folder)
+		}
+	}
+	if len(exact) == 1 {
+		return exact[0], nil
+	}
+	if len(exact) == 0 && len(newFolders) == 1 {
+		return newFolders[0], nil
+	}
+	return mail.Source{}, fmt.Errorf("could not identify newly created label %q", terminal.SanitizeLine(name))
+}
+
+func (v *mailView) replaceFolderSources(folders []mail.Source) {
+	currentID, currentKind := v.currentSourceIdentity()
+	sources := make([]mail.Source, 0, len(v.boxes)+len(folders))
+	for _, source := range v.boxes {
+		if source.Kind != mail.KindFolder {
+			sources = append(sources, source)
+		}
+	}
+	sources = append(sources, folderSources(folders)...)
+	v.boxes = orderBoxes(sources)
+	v.boxIndex = sourceIndex(v.boxes, currentID, currentKind)
+	v.folderDiscoveryErr = ""
 }
 
 func (v *mailView) applyFolderChange(change folderChange) {
@@ -3064,26 +3249,36 @@ func (v *mailView) applyFolderChange(change folderChange) {
 		if _, ok := postingIDs[posting.ID]; !ok {
 			continue
 		}
-		switch change.kind {
-		case folderChangeAdd:
-			if !postingHasFolder(*posting, change.folder.ID) {
-				posting.Folders = append(posting.Folders, mail.Folder{ID: change.folder.ID, Name: change.folder.Name})
-			}
-		case folderChangeRemove:
-			for i, folder := range posting.Folders {
-				if folder.ID == change.folder.ID {
-					posting.Folders = append(posting.Folders[:i], posting.Folders[i+1:]...)
-					break
-				}
-			}
-		case folderChangeRemoveAll:
-			posting.Folders = nil
-		case folderChangeCreate:
-			// The endpoint does not return the new folder ID. requestSources below reads
-			// it and the current postings again rather than inventing an identity here.
-		}
+		posting.Folders = foldersAfterChange(posting.Folders, change)
 	}
 	list.restoreMutationAnchor(anchor)
+	if v.inThread {
+		if _, ok := postingIDs[v.topicPostingID]; ok {
+			v.setTopicFolders(foldersAfterChange(v.topicFolders, change))
+		}
+	}
+}
+
+func foldersAfterChange(folders []mail.Folder, change folderChange) []mail.Folder {
+	folders = slices.Clone(folders)
+	switch change.kind {
+	case folderChangeAdd:
+		for _, folder := range folders {
+			if folder.ID == change.folder.ID {
+				return folders
+			}
+		}
+		return append(folders, mail.Folder{ID: change.folder.ID, Name: terminal.SanitizeLine(change.folder.Name)})
+	case folderChangeRemove:
+		for i, folder := range folders {
+			if folder.ID == change.folder.ID {
+				return append(folders[:i], folders[i+1:]...)
+			}
+		}
+	case folderChangeRemoveAll:
+		return nil
+	}
+	return folders
 }
 
 func (v *mailView) startCollectionPicker() tea.Cmd {
@@ -3791,17 +3986,17 @@ func (v *mailView) readMessage(ctx context.Context, accountID, messageID int64) 
 // renderEntries renders the thread's messages and returns the content along
 // with the line each message header starts on, for message jumps.
 func (v *mailView) renderEntries(entries []mail.Entry) (string, []int) {
-	document, offsets := v.buildReaderDocumentFor(entries, "")
+	document, offsets := v.buildReaderDocumentFor(entries, "", nil)
 	return document.content, offsets
 }
 
 func (v *mailView) buildReaderDocument() (readerDocument, []int) {
-	document, offsets := v.buildReaderDocumentFor(v.entries, v.topicName)
+	document, offsets := v.buildReaderDocumentFor(v.entries, v.topicName, v.topicFolders)
 	document.content += v.imageContent
 	return document, offsets
 }
 
-func (v *mailView) buildReaderDocumentFor(entries []mail.Entry, subject string) (readerDocument, []int) {
+func (v *mailView) buildReaderDocumentFor(entries []mail.Entry, subject string, folders []mail.Folder) (readerDocument, []int) {
 	var b readerDocumentBuilder
 	offsets := make([]int, 0, len(entries))
 	sepWidth := max(v.vc.width-4, 40)
@@ -3811,7 +4006,14 @@ func (v *mailView) buildReaderDocumentFor(entries []mail.Entry, subject string) 
 		centered := lipgloss.NewStyle().Width(sepWidth).Align(lipgloss.Center).Foreground(colorBright).Bold(true).
 			Render(truncateStr(subject, sepWidth))
 		b.write(centered, true)
-		b.write("\n\n", false)
+		b.write("\n", false)
+	}
+	if badges, _ := renderLabelBadges(folders, sepWidth, lipgloss.NewStyle().Foreground(colorPrimary)); badges != "" {
+		b.write(badges, true)
+		b.write("\n", false)
+	}
+	if subject != "" || len(folders) > 0 {
+		b.write("\n", false)
 	}
 	for i, entry := range entries {
 		if i > 0 {
