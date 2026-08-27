@@ -194,13 +194,14 @@ const (
 )
 
 type postingActionDoneMsg struct {
-	action     string
-	boxID      int64
-	sourceKind mail.Kind
-	postingID  int64
-	effect     postingActionEffect
-	seen       bool // the action was taken on the Previously Seen screen
-	err        error
+	action        string
+	boxID         int64
+	sourceKind    mail.Kind
+	postingID     int64
+	effect        postingActionEffect
+	seen          bool // the action was taken on the Previously Seen screen
+	returnToImbox bool
+	err           error
 }
 
 // postingSeenMsg reports the mark-seen that opening a thread triggers on its
@@ -254,6 +255,7 @@ type mailView struct {
 	topicViewport    viewport.Model
 	topicContent     string
 	topicID          int64
+	topicPostingID   int64
 	topicName        string
 	entries          []mail.Entry
 	attachments      []messageAttachment
@@ -515,6 +517,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		v.inThread = true
 		v.topicID = msg.topicID
+		v.topicPostingID = msg.postingID
 		v.topicName = msg.title
 		v.entries = msg.entries
 		v.attachments = msg.attachments
@@ -695,6 +698,9 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		if msg.err != nil {
 			return func() tea.Msg { return errMsg{msg.err} }, true
+		}
+		if msg.returnToImbox {
+			return v.returnToImbox(), true
 		}
 		done := notify(msg.action)
 		idx := v.postingIndex(msg.postingID)
@@ -928,7 +934,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		return v.modal.helpBindings()
 	}
 	if v.inThread {
-		bindings := []helpBinding{{"r", "reply"}, {"f", "forward"}}
+		bindings := []helpBinding{{"r", "reply"}, {"f", "forward"}, {"p", "paper trail"}}
 		if len(v.entries) > 1 {
 			bindings = append(bindings, helpBinding{"j/k", "next/previous message"})
 		}
@@ -1230,6 +1236,8 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			if v.topicID != 0 {
 				return v.loadForwardContext(v.topicID, v.topicName)
 			}
+		case "p":
+			return v.moveOpenThreadToPaperTrail()
 		case "[":
 			v.moveAttachmentCursor(-1)
 			return nil
@@ -1570,6 +1578,23 @@ func (v *mailView) handleBoxShortcut(key string) tea.Cmd {
 		return v.openPreviouslySeen()
 	}
 	return v.switchBox(boxForShortcut(key, v.boxes))
+}
+
+func (v *mailView) returnToImbox() tea.Cmd {
+	for index, source := range v.boxes {
+		if source.BoxKind != hey.BoxKindImbox {
+			continue
+		}
+		v.inThread = false
+		v.clearSearch()
+		v.requests.cancel()
+		v.notice = ""
+		v.postingList.setPostings(nil)
+		v.boxIndex = index
+		return v.requestPostings(source)
+	}
+	v.notice = "Could not find Imbox"
+	return nil
 }
 
 func (v *mailView) switchBox(index int) tea.Cmd {
@@ -2053,6 +2078,35 @@ func (v *mailView) markPostingSeen(boxID, postingID int64) tea.Cmd {
 	}
 }
 
+func (v *mailView) openThreadPostingID() int64 {
+	if v.topicPostingID != 0 {
+		return v.topicPostingID
+	}
+	if v.searchActive {
+		if selected := v.searchList.selectedPosting(); selected != nil {
+			return selected.ID
+		}
+	}
+	if selected := v.postingList.selectedPosting(); selected != nil {
+		return selected.ID
+	}
+	return 0
+}
+
+func (v *mailView) moveOpenThreadToPaperTrail() tea.Cmd {
+	postingID := v.openThreadPostingID()
+	if postingID == 0 {
+		return nil
+	}
+	if !v.movesOutOfCurrentBox(hey.BoxKindTrail) {
+		v.notice = "Already in Paper Trail"
+		return nil
+	}
+	return v.doPostingActionReturningToImbox("Thread moved to Paper Trail", v.boxMoveEffect(), v.currentBoxID(), postingID, func() error {
+		return v.vc.sdk.Postings().MoveToPaperTrail(v.vc.ctx, postingID)
+	})
+}
+
 func (v *mailView) openedPosting(postingID int64) *mail.Posting {
 	list := &v.postingList
 	if v.searchActive {
@@ -2391,19 +2445,28 @@ func (v *mailView) movesOutOfCurrentBox(destinationBoxKind string) bool {
 }
 
 func (v *mailView) doPostingAction(label string, effect postingActionEffect, boxID, postingID int64, fn func() error) tea.Cmd {
+	return v.doPostingActionWithDestination(label, effect, boxID, postingID, false, fn)
+}
+
+func (v *mailView) doPostingActionReturningToImbox(label string, effect postingActionEffect, boxID, postingID int64, fn func() error) tea.Cmd {
+	return v.doPostingActionWithDestination(label, effect, boxID, postingID, true, fn)
+}
+
+func (v *mailView) doPostingActionWithDestination(label string, effect postingActionEffect, boxID, postingID int64, returnToImbox bool, fn func() error) tea.Cmd {
 	sourceKind := v.currentSourceKind()
 	seen := v.seenActive
 	v.pendingMutations++
 	return func() tea.Msg {
 		err := fn()
 		return postingActionDoneMsg{
-			action:     label,
-			boxID:      boxID,
-			sourceKind: sourceKind,
-			postingID:  postingID,
-			effect:     effect,
-			seen:       seen,
-			err:        err,
+			action:        label,
+			boxID:         boxID,
+			sourceKind:    sourceKind,
+			postingID:     postingID,
+			effect:        effect,
+			seen:          seen,
+			returnToImbox: returnToImbox,
+			err:           err,
 		}
 	}
 }
