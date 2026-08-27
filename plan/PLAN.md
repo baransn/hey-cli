@@ -40,7 +40,8 @@ The Phase 1 agent must inspect and complete that work rather than starting a sec
 2. [Less-like reader navigation and search](02-reader-navigation-search.md)
 3. [Indexed mail-list navigation and bounded jumps](03-indexed-list-navigation.md)
 4. [Mutt-like local limit/filter](04-mail-list-limit.md)
-5. [Remaining TUI contexts, documentation, and final hardening](05-complete-remapping-and-docs.md)
+5. [Remaining TUI contexts, documentation, reported mail bugs, and final hardening](05-complete-remapping-and-docs.md)
+6. [Local message cache](06-local-message-cache.md)
 
 The phases are sequential. Do not run agents concurrently on adjacent phases because they touch the same routing and list models.
 
@@ -176,6 +177,8 @@ Jumping:
 
 Page movement should preserve the selected row's relative screen position where possible.
 
+When an Imbox has an active local limit, `L` selects every loaded, reachable row in the filtered projection in one keypress. Covered and limit-hidden rows are not selected. `e` then marks the full visible selection seen, not only the row under the cursor. The existing `mail.navigation.labels` default currently occupies `L`; it must move to a nonconflicting documented default when `mail.list.select_all` is added.
+
 ### Limit/filter behavior
 
 - `/` remains the existing HEY server search and is not modified.
@@ -200,6 +203,17 @@ Page movement should preserve the selected row's relative screen position where 
 - Multi-selection survives when selected rows are temporarily filtered out.
 - Indices renumber the filtered projection like Mutt.
 - This project does not add list-level find-next/find-previous yet. `n`/`N` are reader-search actions only.
+
+## Operator-reported mail bugs to triage
+
+These reports may predate the navigation work. Reproduce and classify each one before changing code; do not assume this branch caused it.
+
+- Opening the LinkedIn thread titled “I want to connect” from Imbox shows a red ASCII `resource not found` box and leaves the TUI unusable except for the hardwired double Ctrl+C exit. Investigate whether this is a non-topic/bundle posting or another missing-resource shape. A failed open must remain recoverable in the current list, with an actionable notice rather than a fatal/frozen application state.
+- Replying can address both the intended recipient and the acting user. Recipient construction must use HEY's server-side reply context/exclusion rules rather than locally guessing the user's aliases, catch-alls, or redelivery addresses. The known SDK gap is `GET /entries/{id}/replies/new.json`; if reproduction confirms it, add the typed operation to `hey-sdk` and consume it here rather than reimplementing exclusions.
+- Applying a label with `y` after multi-selecting Imbox rows appears to update only one or two threads. Label changes from a multi-selection must target the complete selected-ID set and report partial failures honestly.
+- The label-membership picker currently writes immediately on Enter. Space must stage/toggle label membership, Enter must accept/save all staged changes, and Escape must close without writing. Mixed membership across a multi-selection needs explicit behavior and tests; at minimum, staging an add must apply that label to every selected thread.
+
+These belong to Phase 5 hardening unless an earlier phase must touch the same bulk-selection path to satisfy its own acceptance criteria.
 
 ## Architecture principles
 
