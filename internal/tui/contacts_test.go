@@ -518,7 +518,7 @@ func TestContactsViewCannotExitDuringMutation(t *testing.T) {
 	view.inDetail = true
 	view.requests.loading = true
 	view.requests.kind = contactRequestMutation
-	view.ExitDetail("q")
+	view.ExitDetail(true)
 	if !view.inDetail || !view.requests.loading || view.requests.kind != contactRequestMutation {
 		t.Error("detail exited while a contact mutation was pending")
 	}

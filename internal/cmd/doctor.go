@@ -14,6 +14,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/harness"
 	"github.com/basecamp/hey-cli/internal/output"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 	"github.com/basecamp/hey-cli/internal/version"
 )
 
@@ -138,6 +139,9 @@ func runDoctorChecks(ctx context.Context, root *cobra.Command) []map[string]stri
 		})
 	}
 
+	// TUI keybindings
+	checks = append(checks, checkTUIKeybindings())
+
 	// Shell and its completions
 	shell := os.Getenv("SHELL")
 	if shell != "" {
@@ -183,6 +187,32 @@ func runDoctorChecks(ctx context.Context, root *cobra.Command) []map[string]stri
 	}
 
 	return checks
+}
+
+// checkTUIKeybindings reports the resolved TUI keymap: ok when the defaults or the
+// configured overrides resolve cleanly, error with the validation hint when they do
+// not. A malformed tui section is deferred to TUIConfig.Error, so doctor keeps every
+// other check running either way.
+func checkTUIKeybindings() map[string]string {
+	check := map[string]string{
+		"name":    "TUI Keybindings",
+		"status":  "ok",
+		"message": "Valid",
+		"hint":    "hey config keys validate",
+	}
+	if cfg == nil {
+		return check
+	}
+	if err := cfg.TUI.Error(); err != nil {
+		check["status"] = "error"
+		check["message"] = err.Error()
+		return check
+	}
+	if _, err := tuikeymap.Resolve(cfg.TUI.Keybindings); err != nil {
+		check["status"] = "error"
+		check["message"] = err.Error()
+	}
+	return check
 }
 
 // doctorStatus maps a harness check status onto doctor's status vocabulary.

@@ -391,7 +391,7 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (v *contactsView) InThread() bool { return v.inDetail }
 
-func (v *contactsView) ExitDetail(_ string) {
+func (v *contactsView) ExitDetail(_ bool) {
 	if v.requests.loading && v.requests.kind == contactRequestMutation {
 		return
 	}

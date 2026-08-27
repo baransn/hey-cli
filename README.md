@@ -301,6 +301,26 @@ Press Shift+C to open Calendar, then `c` to manage time track categories. Create
 
 In Calendar, press `a` to create a habit. Habits visible in the current calendar range can be selected with `[` and `]`, edited with `e`, and deleted by pressing `x` twice. Habit forms use Tab to move between fields and Ctrl+S to save.
 
+Every key the TUI routes through its action registry is configurable, and the
+resolved map drives both behavior and help. Overrides live in the global config
+under `tui.keybindings`; a repository's `.hey/config.json` never provides them
+because they can reach destructive actions. An override replaces an action's
+defaults, and an empty list unbinds an optional action — Reply Later (`R`) is
+required and cannot be unbound. Configure them with `hey config keys`:
+
+```bash
+hey config keys                          # resolved keys and their status
+hey config keys defaults                 # every action and its default keys
+hey config keys set mail.reader.mark_unseen U
+hey config keys unbind mail.list.reload
+hey config keys reset mail.reader.mark_unseen
+hey config keys validate
+```
+
+A remap changes the input route and the bottom help together, headers keep
+showing the primary key, and Escape and Ctrl+C stay hardwired. `hey doctor`
+reports a broken keybinding configuration.
+
 ## CLI Commands
 
 Structured data commands support `--json` for full output and `--jq '<expression>'` to
@@ -756,6 +776,8 @@ is never overwritten or claimed. `hey doctor` flags an unmanaged baseline and ho
 hey doctor           # Check CLI health and diagnose issues
 hey config show      # Current settings and where each one came from
 hey config set base_url https://app.hey.com
+hey config keys      # Resolved TUI keybindings and their status
+hey config keys validate
 hey version --json   # Installed version, commit, build date and build source
 hey upgrade          # Upgrade to the latest release (see Upgrading)
 hey commands --json  # Every command, subcommand and flag, for an agent to read

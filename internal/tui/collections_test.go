@@ -12,6 +12,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/mail"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 func TestCollectionNavPickerConstrainsAndSanitizesNames(t *testing.T) {
@@ -251,7 +252,7 @@ func TestMailViewCollectionNamedImboxIsNotAnImbox(t *testing.T) {
 func TestMailViewCollectionNavigationShortcut(t *testing.T) {
 	v := mailWithPostings()
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindCollection, Name: "Kitchen remodel"})
-	if cmd := v.handleBoxShortcut("K"); cmd == nil || collectionsModal(v) == nil {
+	if cmd := v.handleNavigationAction(tuikeymap.ActionMailCollections); cmd == nil || collectionsModal(v) == nil {
 		t.Fatal("K should open the Collections picker")
 	}
 	items, _, _, _ := v.SubnavItems()

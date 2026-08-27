@@ -26,6 +26,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/mail"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 func testPNG(t *testing.T) []byte {
@@ -46,6 +47,7 @@ func testVC() *viewContext {
 		imageRenderer: textImageRenderer{},
 		width:         80,
 		height:        30,
+		keys:          tuikeymap.Defaults(),
 	}
 }
 
@@ -55,6 +57,15 @@ func mailWithPostings() *mailView {
 	v.boxIndex = 0
 	v.Update(currentPostingsLoaded(v, testPostings()))
 	return v
+}
+
+func (v *mailView) handleBoxShortcut(key string) tea.Cmd {
+	actions := map[string]string{
+		"1": tuikeymap.ActionMailBoxImbox,
+		"2": tuikeymap.ActionMailBoxFeed,
+		"9": tuikeymap.ActionMailPreviouslySeen,
+	}
+	return v.handleNavigationAction(actions[key])
 }
 
 func currentPostingsLoaded(v *mailView, postings []mail.Posting) postingsLoadedMsg {
@@ -658,7 +669,7 @@ func TestMailViewPostingKeysCallExpectedEndpoints(t *testing.T) {
 		effect postingActionEffect
 		notice string
 	}{
-		{"reply later", "l", "/postings/moves.json", 4, postingActionRemove, "Thread moved to Reply Later"},
+		{"reply later", "R", "/postings/moves.json", 4, postingActionRemove, "Thread moved to Reply Later"},
 		{"set aside", "a", "/postings/moves.json", 3, postingActionRemove, "Thread moved to Set Aside"},
 		{"set aside uppercase", "A", "/postings/moves.json", 3, postingActionRemove, "Thread moved to Set Aside"},
 		{"seen", "e", "/postings/seen.json", 0, postingActionSeen, "Thread marked as seen"},
@@ -1566,7 +1577,7 @@ func TestMailViewMoveWithinCurrentBoxSkipsRequest(t *testing.T) {
 		boxID   int64
 		display string
 	}{
-		{"reply later", "l", hey.BoxKindLater, 4, "Reply Later"},
+		{"reply later", "R", hey.BoxKindLater, 4, "Reply Later"},
 		{"set aside", "a", hey.BoxKindSetAside, 3, "Set Aside"},
 		{"feed", "d", hey.BoxKindFeed, 2, "The Feed"},
 		{"paper trail", "p", hey.BoxKindTrail, 5, "Paper Trail"},
@@ -2953,7 +2964,7 @@ func TestMailViewHelpBindings(t *testing.T) {
 	for _, b := range bindings {
 		keys[b.key] = true
 	}
-	for _, expected := range []string{"/", "r", "f", "v", "b", "n", "e", "u", "i", "l", "a", "t", "!", "-"} {
+	for _, expected := range []string{"/", "r", "f", "m", "g", "e", "R", "a", "t", "s", "-"} {
 		if !keys[expected] {
 			t.Errorf("missing help binding for key %q", expected)
 		}
@@ -3051,7 +3062,7 @@ func TestMailViewBoxShortcut(t *testing.T) {
 	v := mailWithPostings()
 	v.inThread = true
 	v.notice = "previous action"
-	cmd := v.handleBoxShortcut("2") // The Feed
+	cmd := v.handleNavigationAction(tuikeymap.ActionMailBoxFeed) // The Feed
 	if cmd == nil {
 		t.Fatal("box shortcut 'F' should return a command")
 	}
@@ -3071,7 +3082,7 @@ func TestMailViewBoxShortcut(t *testing.T) {
 
 func TestMailViewBoxShortcutNoOp(t *testing.T) {
 	v := mailWithPostings()
-	cmd := v.handleBoxShortcut("1") // Imbox — already selected
+	cmd := v.handleNavigationAction(tuikeymap.ActionMailBoxImbox) // Imbox — already selected
 	if cmd != nil {
 		t.Error("shortcut for current box should be no-op")
 	}
@@ -3157,10 +3168,12 @@ func TestMailViewLabelsTabAndPicker(t *testing.T) {
 		t.Error("left from Previously Seen should return to the last box tab")
 	}
 
-	// Shift+L opens the Labels picker, the way Shift+K opens Collections.
-	// Reply Later keeps lowercase l.
-	if cmd := v.handleBoxShortcut("L"); cmd == nil || labelsModal(v) == nil {
-		t.Error("Shift+L should open the Labels picker")
+	// Shift+L opens the picker from anywhere in the mail section.
+	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd == nil || labelsModal(v) == nil {
+		t.Error("the L shortcut should open the Labels picker")
+	}
+	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd != nil {
+		t.Error("the L shortcut should be inert while the picker is open")
 	}
 	items, _, _, _ = v.SubnavItems()
 	labelsTab := items[len(items)-1]

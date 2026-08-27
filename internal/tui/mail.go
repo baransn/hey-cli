@@ -21,6 +21,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/markdown"
 	"github.com/basecamp/hey-cli/internal/terminal"
 	"github.com/basecamp/hey-cli/internal/threadload"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Mail messages ---
@@ -967,106 +968,105 @@ func (v *mailView) HelpBindings() []helpBinding {
 		return v.modal.helpBindings()
 	}
 	if v.inThread {
-		bindings := []helpBinding{{"r", "reply"}, {"f", "forward"}, {"p", "paper trail"}, {"u", "mark unseen"}}
-		if len(v.entries) > 1 {
-			bindings = append(bindings, helpBinding{"j/k", "next/previous message"})
+		actions := []string{
+			tuikeymap.ActionMailReaderReply,
+			tuikeymap.ActionMailReaderForward,
+			tuikeymap.ActionMailReaderPaperTrail,
+			tuikeymap.ActionMailReaderMarkUnseen,
 		}
 		if len(v.attachments) > 0 {
-			bindings = append(bindings,
-				helpBinding{"[", "previous attachment"},
-				helpBinding{"]", "next attachment"},
-				helpBinding{"s", "save attachment"},
-				helpBinding{"o", "open attachment"},
+			actions = append(actions,
+				tuikeymap.ActionMailReaderPreviousAttachment,
+				tuikeymap.ActionMailReaderNextAttachment,
+				tuikeymap.ActionMailReaderSaveAttachment,
+				tuikeymap.ActionMailReaderOpenAttachment,
 			)
 		}
-		return bindings
+		return v.helpBindings(actions...)
 	}
 	if v.searchActive {
-		return []helpBinding{{"enter", "open"}, {"/", "new search"}}
+		return v.helpBindings(tuikeymap.ActionMailListOpen, tuikeymap.ActionMailListSearch)
 	}
 	if v.bundleActive {
-		return []helpBinding{{"enter", "open"}, {"esc", "back"}}
+		return v.helpBindings(tuikeymap.ActionMailListOpen)
 	}
+	list := &v.postingList
 	if v.seenActive {
-		ignoreBinding := helpBinding{"-", "ignore"}
-		if selected := v.seenList.selectedPosting(); selected != nil && selected.Muted {
-			ignoreBinding = helpBinding{"+", "stop ignoring"}
-		}
-		bindings := []helpBinding{
-			{"enter", "open"},
-			{"space", "select"},
-			{"ctrl+b", "bulk reply"},
-			{"r", "reply"},
-			{"f", "forward"},
-			{"v", "move"},
-			{"b", "labels"},
-			{"n", "collections"},
-			{"u", "unseen"},
-			{"l", "reply later"},
-			{"a", "set aside"},
-			{"d", "feed"},
-			{"p", "paper trail"},
-			{"t", "trash"},
-			{"!", "spam"},
-			ignoreBinding,
-		}
-		if v.lastBulkReplyID != 0 {
-			bindings = append(bindings, helpBinding{"ctrl+u", "undo bulk reply"})
-		}
-		return modifiersLast(bindings)
+		list = &v.seenList
 	}
-	ignoreBinding := helpBinding{"-", "ignore"}
-	if selected := v.postingList.selectedPosting(); selected != nil && selected.Muted {
-		ignoreBinding = helpBinding{"+", "stop ignoring"}
+	ignoreAction := tuikeymap.ActionMailListIgnore
+	if selected := list.selectedPosting(); selected != nil && selected.Muted {
+		ignoreAction = tuikeymap.ActionMailListUnignore
 	}
-	folderBinding := helpBinding{"b", "labels"}
-	if v.folderDiscoveryErr != "" {
-		folderBinding = helpBinding{"b", "retry labels"}
+	actions := []string{
+		tuikeymap.ActionMailListSelect,
+		tuikeymap.ActionMailListBulkReply,
+		tuikeymap.ActionMailListReply,
+		tuikeymap.ActionMailListForward,
+		tuikeymap.ActionMailListMove,
+		tuikeymap.ActionMailListLabels,
+		tuikeymap.ActionMailListCollections,
+		tuikeymap.ActionMailListSeen,
+		tuikeymap.ActionMailListUnseen,
+		tuikeymap.ActionMailListImbox,
+		tuikeymap.ActionMailListReplyLater,
+		tuikeymap.ActionMailListSetAside,
+		tuikeymap.ActionMailListFeed,
+		tuikeymap.ActionMailListPaperTrail,
+		tuikeymap.ActionMailListTrash,
+		tuikeymap.ActionMailListSpam,
+		ignoreAction,
+		tuikeymap.ActionMailListReload,
 	}
-	collectionBinding := helpBinding{"n", "collections"}
-	if v.collectionDiscoveryErr != "" {
-		collectionBinding = helpBinding{"n", "retry collections"}
+	if !v.seenActive {
+		actions = append([]string{
+			tuikeymap.ActionMailListSearch,
+			tuikeymap.ActionMailScreener,
+			tuikeymap.ActionMailListCompose,
+		}, actions...)
 	}
-	bindings := []helpBinding{
-		{"/", "search"},
-		{"ctrl+s", "screener"},
-		{"c", "compose"},
-		{"space", "select"},
-		{"ctrl+b", "bulk reply"},
-		{"r", "reply"},
-		{"f", "forward"},
-		{"v", "move"},
-		folderBinding,
-		collectionBinding,
-		{"e", "seen"},
-		{"u", "unseen"},
-		{"i", "imbox"},
-		{"l", "reply later"},
-		{"a", "set aside"},
-		{"d", "feed"},
-	}
-	bindings = append(bindings,
-		helpBinding{"p", "paper trail"},
-		helpBinding{"t", "trash"},
-		helpBinding{"!", "spam"},
-		ignoreBinding,
-		helpBinding{"9", "previously seen"},
-		helpBinding{"ctrl+r", "reload"},
-	)
-	if v.postingList.cover != coverNone {
-		peek := helpBinding{"x", "peek under cover"}
-		if v.postingList.coverPeeked {
-			peek = helpBinding{"x", "cover"}
-		}
-		bindings = append(bindings, peek)
+	if !v.seenActive && v.postingList.cover != coverNone {
+		actions = append(actions, tuikeymap.ActionMailListPeekCover)
 	}
 	if v.showsImbox() {
-		bindings = append(bindings, helpBinding{"ctrl+v", "cover art"})
+		actions = append(actions, tuikeymap.ActionMailListCoverArt)
 	}
 	if v.lastBulkReplyID != 0 {
-		bindings = append(bindings, helpBinding{"ctrl+u", "undo bulk reply"})
+		actions = append(actions, tuikeymap.ActionMailListUndo)
 	}
-	return modifiersLast(bindings)
+	bindingDesc := map[string]string{
+		tuikeymap.ActionMailListLabels:      "labels",
+		tuikeymap.ActionMailListCollections: "collections",
+		tuikeymap.ActionMailListPeekCover:   "peek under cover",
+	}
+	if v.folderDiscoveryErr != "" {
+		bindingDesc[tuikeymap.ActionMailListLabels] = "retry labels"
+	}
+	if v.collectionDiscoveryErr != "" {
+		bindingDesc[tuikeymap.ActionMailListCollections] = "retry collections"
+	}
+	if v.postingList.coverPeeked {
+		bindingDesc[tuikeymap.ActionMailListPeekCover] = "cover"
+	}
+	return modifiersLast(v.helpBindingsWith(bindingDesc, actions...))
+}
+
+func (v *mailView) helpBindings(actions ...string) []helpBinding {
+	return v.helpBindingsWith(nil, actions...)
+}
+
+func (v *mailView) helpBindingsWith(desc map[string]string, actions ...string) []helpBinding {
+	bindings := make([]helpBinding, 0, len(actions))
+	for _, action := range actions {
+		if keys := v.vc.keys.Label(action); keys != "" {
+			bindingDesc := desc[action]
+			if bindingDesc == "" {
+				bindingDesc = tuikeymap.Description(action)
+			}
+			bindings = append(bindings, helpBinding{key: keys, desc: bindingDesc})
+		}
+	}
+	return bindings
 }
 
 func (v *mailView) SubnavItems() ([]navItem, int, string, bool) {
@@ -1112,23 +1112,23 @@ func (v *mailView) SubnavItems() ([]navItem, int, string, bool) {
 			selected = i
 		}
 	}
-	items := boxNavItems(boxes)
+	items := boxNavItems(boxes, v.vc.keys)
 	// The screen is the Imbox's, so its tab arrives with the boxes rather than
 	// standing alone while they load.
 	if v.imboxSource() != nil {
-		items = append(items, navItem{shortcut: "9", label: "Previously Seen"})
+		items = append(items, navItem{shortcut: v.vc.keys.Primary(tuikeymap.ActionMailPreviouslySeen), label: "Previously Seen"})
 		if v.seenActive {
 			selected = len(items) - 1
 		}
 	}
 	if v.hasLabels() {
-		items = append(items, navItem{shortcut: "L", label: "Labels"})
+		items = append(items, navItem{shortcut: v.vc.keys.Primary(tuikeymap.ActionMailLabels), label: "Labels"})
 		if v.currentSourceKind() == mail.KindFolder {
 			selected = len(items) - 1
 		}
 	}
 	if v.hasCollections() {
-		items = append(items, navItem{shortcut: "K", label: "Collections"})
+		items = append(items, navItem{shortcut: v.vc.keys.Primary(tuikeymap.ActionMailCollections), label: "Collections"})
 		if v.currentSourceKind() == mail.KindCollection {
 			selected = len(items) - 1
 		}
@@ -1260,169 +1260,135 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 
 	if v.inThread {
-		switch msg.String() {
-		case "r", "R":
+		switch v.vc.keys.Action(tuikeymap.ContextMailReader, msg.String()) {
+		case tuikeymap.ActionMailReaderReply:
 			if v.topicID != 0 {
 				return v.loadReplyContext(v.topicID, v.topicName)
 			}
-		case "f", "F":
+		case tuikeymap.ActionMailReaderForward:
 			if v.topicID != 0 {
 				return v.loadForwardContext(v.topicID, v.topicName)
 			}
-		case "p":
+		case tuikeymap.ActionMailReaderPaperTrail:
 			return v.moveOpenThreadToPaperTrail()
-		case "u":
+		case tuikeymap.ActionMailReaderMarkUnseen:
 			return v.markOpenThreadUnseen()
-		case "[":
+		case tuikeymap.ActionMailReaderPreviousAttachment:
 			v.moveAttachmentCursor(-1)
-			return nil
-		case "]":
+		case tuikeymap.ActionMailReaderNextAttachment:
 			v.moveAttachmentCursor(1)
-			return nil
-		case "s":
+		case tuikeymap.ActionMailReaderSaveAttachment:
 			return v.saveSelectedAttachment()
-		case "o":
+		case tuikeymap.ActionMailReaderOpenAttachment:
 			return v.openSelectedAttachment()
-		case "j":
-			if len(v.entryOffsets) > 1 {
-				v.jumpEntry(1)
-				return nil
-			}
-		case "k":
-			if len(v.entryOffsets) > 1 {
-				v.jumpEntry(-1)
-				return nil
-			}
+		case tuikeymap.ActionMailReaderLineDown:
+			v.topicViewport.ScrollDown(1)
+		case tuikeymap.ActionMailReaderLineUp:
+			v.topicViewport.ScrollUp(1)
+		case tuikeymap.ActionMailReaderPageDown:
+			v.topicViewport.PageDown()
+		case tuikeymap.ActionMailReaderPageUp:
+			v.topicViewport.PageUp()
+		case tuikeymap.ActionMailReaderHalfPageDown:
+			v.topicViewport.HalfPageDown()
+		case tuikeymap.ActionMailReaderHalfPageUp:
+			v.topicViewport.HalfPageUp()
+		case tuikeymap.ActionMailReaderLeft:
+			v.topicViewport.ScrollLeft(1)
+		case tuikeymap.ActionMailReaderRight:
+			v.topicViewport.ScrollRight(1)
 		}
-		var cmd tea.Cmd
-		v.topicViewport, cmd = v.topicViewport.Update(msg)
-		return cmd
+		return nil
 	}
 
+	action := v.vc.keys.Action(tuikeymap.ContextMailList, msg.String())
 	if v.searchActive {
-		switch msg.Key().Code {
-		case tea.KeyUp:
+		switch action {
+		case tuikeymap.ActionMailListPrevious:
 			v.searchList.moveUp()
-		case tea.KeyDown:
+		case tuikeymap.ActionMailListNext:
 			v.searchList.moveDown()
 			return v.loadMoreSearchResults()
-		case tea.KeyEnter:
+		case tuikeymap.ActionMailListOpen:
 			return v.openSelected()
-		default:
-			switch msg.String() {
-			case "k":
-				v.searchList.moveUp()
-			case "j":
-				v.searchList.moveDown()
-				return v.loadMoreSearchResults()
-			case "/", "s", "S":
-				return v.startSearch()
-			}
+		case tuikeymap.ActionMailListSearch:
+			return v.startSearch()
 		}
 		return nil
 	}
 
 	if v.bundleActive {
-		switch msg.Key().Code {
-		case tea.KeyUp:
+		switch action {
+		case tuikeymap.ActionMailListPrevious:
 			v.bundleList.moveUp()
-		case tea.KeyDown:
+		case tuikeymap.ActionMailListNext:
 			v.bundleList.moveDown()
 			return v.loadMoreBundlePostings()
-		case tea.KeyEnter:
+		case tuikeymap.ActionMailListOpen:
 			return v.openSelected()
-		default:
-			switch msg.String() {
-			case "k":
-				v.bundleList.moveUp()
-			case "j":
-				v.bundleList.moveDown()
-				return v.loadMoreBundlePostings()
-			}
 		}
 		return nil
 	}
 
 	if v.seenActive {
-		switch msg.Key().Code {
-		case tea.KeyUp:
+		switch action {
+		case tuikeymap.ActionMailListPrevious:
 			v.seenList.moveUp()
-		case tea.KeyDown:
+		case tuikeymap.ActionMailListNext:
 			v.seenList.moveDown()
 			return v.loadMoreSeenPostings()
-		case tea.KeyEnter:
+		case tuikeymap.ActionMailListOpen:
 			return v.openSelected()
+		case tuikeymap.ActionMailListSelect:
+			v.seenList.toggleSelected()
+		case tuikeymap.ActionMailListBulkReply:
+			return v.startBulkReply()
+		case tuikeymap.ActionMailListUndo:
+			return v.undoBulkReply()
+		case tuikeymap.ActionMailListMove:
+			v.startMove()
+		case tuikeymap.ActionMailListLabels:
+			return v.startFolderPicker()
+		case tuikeymap.ActionMailListCollections:
+			return v.startCollectionPicker()
 		default:
-			switch msg.String() {
-			case "k":
-				v.seenList.moveUp()
-			case "j":
-				v.seenList.moveDown()
-				return v.loadMoreSeenPostings()
-			case " ", "space":
-				v.seenList.toggleSelected()
-				return nil
-			case "ctrl+b":
-				return v.startBulkReply()
-			case "ctrl+u":
-				return v.undoBulkReply()
-			case "v", "V":
-				v.startMove()
-				return nil
-			case "b", "B":
-				return v.startFolderPicker()
-			case "n", "N":
-				return v.startCollectionPicker()
-			default:
-				return v.handlePostingAction(msg.String())
-			}
+			return v.handlePostingAction(action)
 		}
 		return nil
 	}
 
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	switch action {
+	case tuikeymap.ActionMailListPrevious:
 		v.postingList.moveUp()
-	case tea.KeyDown:
+	case tuikeymap.ActionMailListNext:
 		v.postingList.moveDown()
 		return v.loadMorePostings()
-	case tea.KeyEnter:
+	case tuikeymap.ActionMailListOpen:
 		return v.openSelected()
+	case tuikeymap.ActionMailListSearch:
+		return v.startSearch()
+	case tuikeymap.ActionMailListCompose:
+		return v.startCompose()
+	case tuikeymap.ActionMailListSelect:
+		v.postingList.toggleSelected()
+	case tuikeymap.ActionMailListBulkReply:
+		return v.startBulkReply()
+	case tuikeymap.ActionMailListUndo:
+		return v.undoBulkReply()
+	case tuikeymap.ActionMailListMove:
+		v.startMove()
+	case tuikeymap.ActionMailListLabels:
+		return v.startFolderPicker()
+	case tuikeymap.ActionMailListCollections:
+		return v.startCollectionPicker()
+	case tuikeymap.ActionMailListPeekCover:
+		v.postingList.toggleCoverPeek()
+	case tuikeymap.ActionMailListCoverArt:
+		return v.startCoverPicker()
+	case tuikeymap.ActionMailListReload:
+		return v.reloadPostings()
 	default:
-		switch msg.String() {
-		case "k":
-			v.postingList.moveUp()
-		case "j":
-			v.postingList.moveDown()
-			return v.loadMorePostings()
-		case "/", "s", "S":
-			return v.startSearch()
-		case "c":
-			return v.startCompose()
-		case " ", "space":
-			v.postingList.toggleSelected()
-			return nil
-		case "ctrl+b":
-			return v.startBulkReply()
-		case "ctrl+u":
-			return v.undoBulkReply()
-		case "v", "V":
-			v.startMove()
-			return nil
-		case "b", "B":
-			return v.startFolderPicker()
-		case "n", "N":
-			return v.startCollectionPicker()
-		case "x":
-			v.postingList.toggleCoverPeek()
-			return nil
-		case "ctrl+v":
-			return v.startCoverPicker()
-		case "ctrl+r":
-			return v.reloadPostings()
-		default:
-			return v.handlePostingAction(msg.String())
-		}
+		return v.handlePostingAction(action)
 	}
 	return nil
 }
@@ -1431,8 +1397,8 @@ func (v *mailView) InThread() bool {
 	return v.inThread || v.searchActive || v.bundleActive || v.seenActive
 }
 
-func (v *mailView) ExitDetail(key string) {
-	if key == "q" && (v.searchActive || v.bundleActive || v.seenActive) && !v.inThread && (v.requests.kind == mailRequestTopic || v.requests.kind == mailRequestSearch) {
+func (v *mailView) ExitDetail(back bool) {
+	if back && (v.searchActive || v.bundleActive || v.seenActive) && !v.inThread && (v.requests.kind == mailRequestTopic || v.requests.kind == mailRequestSearch) {
 		v.requests.cancel()
 		v.clearSearch()
 		v.clearBundle()
@@ -1593,26 +1559,27 @@ func (v *mailView) fitThreadViewport() {
 	}
 }
 
-// handleBoxShortcut handles number-key shortcuts for switching boxes.
-func (v *mailView) handleBoxShortcut(key string) tea.Cmd {
+// handleNavigationAction handles mail navigation actions (box shortcuts, labels and
+// collections) while the mail section is on screen.
+func (v *mailView) handleNavigationAction(action string) tea.Cmd {
 	if v.CapturingInput() {
 		return nil
 	}
-	switch key {
-	case "L":
+	switch action {
+	case tuikeymap.ActionMailLabels:
 		if v.hasLabels() {
 			v.openLabels()
 			return func() tea.Msg { return nil }
 		}
-	case "K":
+	case tuikeymap.ActionMailCollections:
 		if v.hasCollections() {
 			v.openCollections()
 			return func() tea.Msg { return nil }
 		}
-	case "9":
+	case tuikeymap.ActionMailPreviouslySeen:
 		return v.openPreviouslySeen()
 	}
-	return v.switchBox(boxForShortcut(key, v.boxes))
+	return v.switchBox(boxForAction(action, v.boxes))
 }
 
 func (v *mailView) returnToImbox() tea.Cmd {
@@ -2393,21 +2360,19 @@ func (v *mailView) handlePostingAction(key string) tea.Cmd {
 	boxID := v.currentBoxID()
 
 	switch key {
-	// Only lowercase moves to Reply Later: Shift+L navigates to Labels, the
-	// way Shift+K reaches Collections.
-	case "l":
+	case tuikeymap.ActionMailListReplyLater:
 		return v.moveSelectedToKnownBox("Reply Later", hey.BoxKindLater, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MoveToReplyLater(v.vc.ctx, p.ID)
 		})
-	case "a", "A":
+	case tuikeymap.ActionMailListSetAside:
 		return v.moveSelectedToKnownBox("Set Aside", hey.BoxKindSetAside, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MoveToSetAside(v.vc.ctx, p.ID)
 		})
-	case "e", "E":
+	case tuikeymap.ActionMailListSeen:
 		return v.doPostingAction("Thread marked as seen", postingActionSeen, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MarkSeen(v.vc.ctx, []int64{p.ID})
 		})
-	case "u", "U":
+	case tuikeymap.ActionMailListUnseen:
 		if p.Muted {
 			v.notice = "Stop ignoring this thread to mark it unseen"
 			return nil
@@ -2419,25 +2384,25 @@ func (v *mailView) handlePostingAction(key string) tea.Cmd {
 		return v.doPostingAction("Thread marked as unseen", postingActionUnseen, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MarkUnseen(v.vc.ctx, []int64{p.ID})
 		})
-	case "i", "I":
+	case tuikeymap.ActionMailListImbox:
 		return v.moveSelectedToImbox(boxID, p.ID)
-	case "d", "D":
+	case tuikeymap.ActionMailListFeed:
 		return v.moveSelectedToKnownBox("The Feed", hey.BoxKindFeed, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MoveToFeed(v.vc.ctx, p.ID)
 		})
-	case "p", "P":
+	case tuikeymap.ActionMailListPaperTrail:
 		return v.moveSelectedToKnownBox("Paper Trail", hey.BoxKindTrail, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MoveToPaperTrail(v.vc.ctx, p.ID)
 		})
-	case "t", "T":
+	case tuikeymap.ActionMailListTrash:
 		return v.doPostingAction("Thread moved to Trash", postingActionRemove, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MoveToTrash(v.vc.ctx, p.ID)
 		})
-	case "!":
+	case tuikeymap.ActionMailListSpam:
 		return v.doPostingAction("Thread marked as spam", postingActionRemove, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().MarkSpam(v.vc.ctx, p.ID)
 		})
-	case "-":
+	case tuikeymap.ActionMailListIgnore:
 		if p.Muted {
 			v.notice = "Already ignoring thread"
 			return nil
@@ -2445,7 +2410,7 @@ func (v *mailView) handlePostingAction(key string) tea.Cmd {
 		return v.doPostingAction("Thread ignored", postingActionIgnore, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().Mute(v.vc.ctx, p.ID)
 		})
-	case "+":
+	case tuikeymap.ActionMailListUnignore:
 		if !p.Muted {
 			v.notice = "Thread is not ignored"
 			return nil
@@ -2453,12 +2418,12 @@ func (v *mailView) handlePostingAction(key string) tea.Cmd {
 		return v.doPostingAction("Stopped ignoring thread", postingActionStopIgnoring, boxID, p.ID, func() error {
 			return v.vc.sdk.Postings().Unmute(v.vc.ctx, p.ID)
 		})
-	case "r", "R":
+	case tuikeymap.ActionMailListReply:
 		if p.TopicID == 0 {
 			return v.openSelected()
 		}
 		return v.loadReplyContext(p.TopicID, p.Summary)
-	case "f", "F":
+	case tuikeymap.ActionMailListForward:
 		if p.TopicID == 0 {
 			return v.openSelected()
 		}

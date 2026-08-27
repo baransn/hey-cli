@@ -16,6 +16,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/mail"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Test helpers ---
@@ -91,6 +92,24 @@ func keyPress(key string) tea.KeyPressMsg {
 		k = tea.Key{Code: tea.KeyDown}
 	case " ", "space":
 		k = tea.Key{Code: tea.KeySpace, Text: " "}
+	case "pgup":
+		k = tea.Key{Code: tea.KeyPgUp}
+	case "pgdown":
+		k = tea.Key{Code: tea.KeyPgDown}
+	case "home":
+		k = tea.Key{Code: tea.KeyHome}
+	case "end":
+		k = tea.Key{Code: tea.KeyEnd}
+	case "backspace":
+		k = tea.Key{Code: tea.KeyBackspace}
+	case "delete":
+		k = tea.Key{Code: tea.KeyDelete}
+	case "insert":
+		k = tea.Key{Code: tea.KeyInsert}
+	default:
+		if len(key) == len("ctrl+x") && strings.HasPrefix(key, "ctrl+") {
+			k = tea.Key{Code: rune(key[len(key)-1]), Mod: tea.ModCtrl}
+		}
 	}
 	return tea.KeyPressMsg(k)
 }
@@ -342,7 +361,7 @@ func TestOrderBoxesPreservesFolderWithCollidingIDAndName(t *testing.T) {
 	if len(ordered) != 2 || ordered[0].Kind != mail.KindBox || ordered[1].Kind != mail.KindFolder {
 		t.Errorf("ordered sources = %+v", ordered)
 	}
-	if index := boxForShortcut("1", ordered); index != 0 {
+	if index := boxForAction(tuikeymap.ActionMailBoxImbox, ordered); index != 0 {
 		t.Errorf("Imbox shortcut index = %d, want box index 0", index)
 	}
 	items := boxNavItems(ordered)
@@ -662,7 +681,7 @@ func TestThreadHelpIncludesMailActions(t *testing.T) {
 	for _, binding := range m.help.bindings {
 		keys[binding.key] = true
 	}
-	for _, want := range []string{"↑↓", "esc/q", "r", "f"} {
+	for _, want := range []string{"↑/k ↓/j", "esc/q", "r", "f"} {
 		if !keys[want] {
 			t.Errorf("thread help is missing %q: %v", want, m.help.bindings)
 		}
