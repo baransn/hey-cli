@@ -156,7 +156,7 @@ func TestFolderPickerTakesMessagesOnlyWhileNaming(t *testing.T) {
 	}
 
 	picker.cursor = len(picker.folders)
-	view.HandleContentKey(keyPress("enter"))
+	view.HandleContentKey(keyPress("space"))
 	if !picker.creating {
 		t.Fatal("enter on Create did not start naming a label")
 	}

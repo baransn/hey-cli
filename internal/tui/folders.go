@@ -32,20 +32,46 @@ type folderPickerSelection struct {
 	folder mail.Source
 }
 
+type folderMembershipState int
+
+const (
+	folderMembershipNone folderMembershipState = iota
+	folderMembershipMixed
+	folderMembershipAll
+)
+
+type folderChangeKind int
+
+const (
+	folderChangeAdd folderChangeKind = iota
+	folderChangeRemove
+	folderChangeRemoveAll
+	folderChangeCreate
+)
+
+type folderChange struct {
+	kind       folderChangeKind
+	folder     mail.Source
+	name       string
+	postingIDs []int64
+}
+
 type folderPicker struct {
 	plainModal
 
-	posting  mail.Posting
-	folders  []mail.Source
-	cursor   int
-	offset   int
-	height   int
-	creating bool
-	input    textinput.Model
-	status   string
+	postings  []mail.Posting
+	folders   []mail.Source
+	staged    map[int64]bool // folder ID to desired all/none membership
+	removeAll bool
+	cursor    int
+	offset    int
+	height    int
+	creating  bool
+	input     textinput.Model
+	status    string
 }
 
-func newFolderPicker(posting mail.Posting, sources []mail.Source) *folderPicker {
+func newFolderPicker(postings []mail.Posting, sources []mail.Source) *folderPicker {
 	folders := make([]mail.Source, 0, len(sources))
 	for _, source := range sources {
 		if source.Kind == mail.KindFolder {
@@ -55,7 +81,7 @@ func newFolderPicker(posting mail.Posting, sources []mail.Source) *folderPicker 
 	input := newTextInput()
 	input.Prompt = ""
 	input.Placeholder = "Label name…"
-	return &folderPicker{posting: posting, folders: folders, input: input}
+	return &folderPicker{postings: postings, folders: folders, staged: make(map[int64]bool), input: input}
 }
 
 func (p *folderPicker) choices() []folderPickerSelection {
@@ -64,7 +90,7 @@ func (p *folderPicker) choices() []folderPickerSelection {
 		choices = append(choices, folderPickerSelection{kind: folderPickerExisting, folder: folder})
 	}
 	choices = append(choices, folderPickerSelection{kind: folderPickerCreate})
-	if len(p.posting.Folders) > 0 {
+	if p.anyPostingHasFolders() {
 		choices = append(choices, folderPickerSelection{kind: folderPickerRemoveAll})
 	}
 	return choices
@@ -78,13 +104,75 @@ func (p *folderPicker) selected() *folderPickerSelection {
 	return &choices[p.cursor]
 }
 
-func (p *folderPicker) postingHasFolder(folderID int64) bool {
-	for _, folder := range p.posting.Folders {
+func postingHasFolder(posting mail.Posting, folderID int64) bool {
+	for _, folder := range posting.Folders {
 		if folder.ID == folderID {
 			return true
 		}
 	}
 	return false
+}
+
+func (p *folderPicker) anyPostingHasFolders() bool {
+	for _, posting := range p.postings {
+		if len(posting.Folders) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *folderPicker) membershipState(folderID int64) folderMembershipState {
+	members := 0
+	for _, posting := range p.postings {
+		if postingHasFolder(posting, folderID) {
+			members++
+		}
+	}
+	switch {
+	case members == 0:
+		return folderMembershipNone
+	case members == len(p.postings):
+		return folderMembershipAll
+	default:
+		return folderMembershipMixed
+	}
+}
+
+func (p *folderPicker) effectiveMembershipState(folderID int64) folderMembershipState {
+	if p.removeAll {
+		return folderMembershipNone
+	}
+	if desired, staged := p.staged[folderID]; staged {
+		if desired {
+			return folderMembershipAll
+		}
+		return folderMembershipNone
+	}
+	return p.membershipState(folderID)
+}
+
+func (p *folderPicker) toggleFolder(folderID int64) {
+	p.removeAll = false
+	original := p.membershipState(folderID)
+	if desired, staged := p.staged[folderID]; staged {
+		if original == folderMembershipMixed {
+			if desired {
+				p.staged[folderID] = false
+			} else {
+				delete(p.staged, folderID)
+			}
+			return
+		}
+		delete(p.staged, folderID)
+		return
+	}
+	p.staged[folderID] = original != folderMembershipAll
+}
+
+func (p *folderPicker) toggleRemoveAll() {
+	p.removeAll = !p.removeAll
+	clear(p.staged)
 }
 
 func (p *folderPicker) startCreate() tea.Cmd {
@@ -109,9 +197,51 @@ func (p *folderPicker) createName() (string, bool) {
 	return name, true
 }
 
-// handleKey routes keys through the picker's two states. Escape while a label is being
-// named steps back to the list rather than closing the picker, which is the one place
-// escape does not mean cancel.
+func (p *folderPicker) postingIDsMatching(folderID int64, hasFolder bool) []int64 {
+	ids := make([]int64, 0, len(p.postings))
+	for _, posting := range p.postings {
+		if postingHasFolder(posting, folderID) == hasFolder {
+			ids = append(ids, posting.ID)
+		}
+	}
+	return ids
+}
+
+func (p *folderPicker) changes() []folderChange {
+	if p.removeAll {
+		ids := make([]int64, 0, len(p.postings))
+		for _, posting := range p.postings {
+			if len(posting.Folders) > 0 {
+				ids = append(ids, posting.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		return []folderChange{{kind: folderChangeRemoveAll, name: "all labels", postingIDs: ids}}
+	}
+
+	changes := make([]folderChange, 0, len(p.staged))
+	for _, folder := range p.folders {
+		desired, staged := p.staged[folder.ID]
+		if !staged {
+			continue
+		}
+		kind := folderChangeAdd
+		ids := p.postingIDsMatching(folder.ID, false)
+		if !desired {
+			kind = folderChangeRemove
+			ids = p.postingIDsMatching(folder.ID, true)
+		}
+		if len(ids) > 0 {
+			changes = append(changes, folderChange{kind: kind, folder: folder, name: folder.Name, postingIDs: ids})
+		}
+	}
+	return changes
+}
+
+// Space stages the row under the cursor. Enter commits every stage together; Escape
+// closes without handing the view a command, so it cannot accidentally write.
 func (p *folderPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if msg.Key().Code == tea.KeyEscape {
 		if p.creating {
@@ -126,28 +256,39 @@ func (p *folderPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, 
 			if !ok {
 				return nil, true
 			}
-			return view.createFolderForPosting(p.posting.ID, name), false
+			return view.applyFolderChanges([]folderChange{{kind: folderChangeCreate, name: name, postingIDs: p.allPostingIDs()}}, len(p.postings)), false
 		}
 		return p.update(msg), true
 	}
-	if msg.Key().Code == tea.KeyEnter {
-		if selection := p.selected(); selection != nil {
-			switch selection.kind {
-			case folderPickerExisting:
-				if p.postingHasFolder(selection.folder.ID) {
-					return view.unfilePosting(p.posting.ID, selection.folder.ID, selection.folder.Name), false
-				}
-				return view.filePosting(p.posting.ID, selection.folder.ID, selection.folder.Name), false
-			case folderPickerCreate:
-				return p.startCreate(), true
-			case folderPickerRemoveAll:
-				return view.unfilePosting(p.posting.ID, 0, ""), false
-			}
+
+	switch msg.Key().Code {
+	case tea.KeySpace:
+		selection := p.selected()
+		if selection == nil {
+			return nil, true
+		}
+		switch selection.kind {
+		case folderPickerExisting:
+			p.toggleFolder(selection.folder.ID)
+		case folderPickerCreate:
+			return p.startCreate(), true
+		case folderPickerRemoveAll:
+			p.toggleRemoveAll()
 		}
 		return nil, true
+	case tea.KeyEnter:
+		return view.applyFolderChanges(p.changes(), len(p.postings)), false
 	}
 	p.moveCursor(msg)
 	return nil, true
+}
+
+func (p *folderPicker) allPostingIDs() []int64 {
+	ids := make([]int64, len(p.postings))
+	for i, posting := range p.postings {
+		ids[i] = posting.ID
+	}
+	return ids
 }
 
 // handleMsg gives the name field its cursor blinks, and only while it is up.
@@ -205,6 +346,13 @@ func (p *folderPicker) ensureVisible() {
 	}
 }
 
+func (p *folderPicker) title() string {
+	if len(p.postings) == 1 {
+		return "Label thread"
+	}
+	return fmt.Sprintf("Label %d selected threads", len(p.postings))
+}
+
 func (p *folderPicker) view(styles styles, width int) string {
 	contentWidth := max(width-4, 1)
 	var b strings.Builder
@@ -220,9 +368,9 @@ func (p *folderPicker) view(styles styles, width int) string {
 		return b.String()
 	}
 
-	b.WriteString(styles.title.Render("Label thread"))
-	if p.posting.Summary != "" {
-		fmt.Fprintf(&b, "\n%s", truncateStr(terminal.SanitizeLine(p.posting.Summary), contentWidth))
+	b.WriteString(styles.title.Render(p.title()))
+	if len(p.postings) == 1 && p.postings[0].Summary != "" {
+		fmt.Fprintf(&b, "\n%s", truncateStr(terminal.SanitizeLine(p.postings[0].Summary), contentWidth))
 	}
 	b.WriteString("\n\n")
 	choices := p.choices()
@@ -237,14 +385,27 @@ func (p *folderPicker) view(styles styles, width int) string {
 		switch choice.kind {
 		case folderPickerExisting:
 			mark := "[ ]"
-			if p.postingHasFolder(choice.folder.ID) {
+			switch p.effectiveMembershipState(choice.folder.ID) {
+			case folderMembershipNone:
+			case folderMembershipMixed:
+				mark = "[-]"
+			case folderMembershipAll:
 				mark = "[x]"
 			}
-			label = mark + " " + terminal.SanitizeLine(choice.folder.Name)
+			if _, staged := p.staged[choice.folder.ID]; staged {
+				mark += "*"
+			} else {
+				mark += " "
+			}
+			label = mark + terminal.SanitizeLine(choice.folder.Name)
 		case folderPickerCreate:
 			label = "+ Create a new label…"
 		case folderPickerRemoveAll:
-			label = "− Remove all labels"
+			mark := "[ ]"
+			if p.removeAll {
+				mark = "[x]"
+			}
+			label = mark + " Remove all labels"
 		}
 		label = truncateStr(label, max(contentWidth-lipgloss.Width(prefix), 1))
 		if i == p.cursor {
@@ -257,7 +418,7 @@ func (p *folderPicker) view(styles styles, width int) string {
 
 func (p *folderPicker) helpBindings() []helpBinding {
 	if p.creating {
-		return []helpBinding{{"enter", "create"}, {"esc", "back"}}
+		return []helpBinding{{"enter", "create and apply"}, {"esc", "back"}}
 	}
-	return []helpBinding{{"↑↓", "select"}, {"enter", "toggle"}, {"esc", "cancel"}}
+	return []helpBinding{{"↑↓", "select"}, {"space", "stage"}, {"enter", "save"}, {"esc", "discard"}}
 }

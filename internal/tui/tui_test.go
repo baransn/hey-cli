@@ -297,6 +297,28 @@ func TestHelpPreferenceFailureIsShown(t *testing.T) {
 	}
 }
 
+func TestModelDoesNotPromoteThreadOpenFailureToFatalError(t *testing.T) {
+	m := modelWithBoxes()
+	updated, cmd := m.Update(keyPress("enter"))
+	m = updated.(model)
+	if cmd == nil || !m.loading {
+		t.Fatal("opening the selected thread did not start a read")
+	}
+	updated, _ = m.Update(topicLoadedMsg{
+		requestID: m.mailView.requests.id,
+		boxID:     m.mailView.currentBoxID(),
+		topicID:   100,
+		err:       errors.New("resource not found"),
+	})
+	m = updated.(model)
+	if m.err != nil || m.loading || m.mailView.inThread {
+		t.Fatalf("failed detail became fatal: err=%v loading=%v thread=%v", m.err, m.loading, m.mailView.inThread)
+	}
+	if rendered := stripANSI(m.View().Content); !strings.Contains(rendered, "Could not open thread") || !strings.Contains(rendered, "Hello world") {
+		t.Errorf("failed detail did not return to the list:\n%s", rendered)
+	}
+}
+
 func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 	for _, width := range []int{32, 40, 48, 64, 80, 100} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {

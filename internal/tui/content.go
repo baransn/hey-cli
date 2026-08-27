@@ -483,6 +483,39 @@ func (c *contentList) markUnseen(index int) {
 	c.dropCoveredSelection()
 }
 
+func (c *contentList) removeIDs(ids []int64) {
+	removed := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		removed[id] = struct{}{}
+	}
+	cursorID := int64(0)
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
+	}
+	fallback := c.cursor
+	kept := make([]mail.Posting, 0, len(c.postings))
+	for _, posting := range c.postings {
+		if _, remove := removed[posting.ID]; !remove {
+			kept = append(kept, posting)
+		}
+	}
+	c.postings = kept
+	c.rebuildProjection(cursorID, cursorID != 0, fallback)
+	c.keepSelected()
+	c.dropCoveredSelection()
+}
+
+func (c *contentList) setMutedIDs(ids []int64, muted bool) {
+	changed := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		changed[id] = struct{}{}
+	}
+	for rawIndex := range c.postings {
+		if _, ok := changed[c.postings[rawIndex].ID]; ok {
+			c.postings[rawIndex].Muted = muted
+		}
+	}
+}
 func (c *contentList) markSeenIDs(ids []int64) {
 	marked := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {
