@@ -54,9 +54,10 @@ func composeTestServer(t *testing.T) (*mailView, *struct {
 			_, _ = w.Write([]byte(`{"id":1,"accounts":[{"id":9,"status":"active"}],"senders":[{"id":42,"account_id":9,"default":true}]}`))
 		case "/topics/100.json":
 			_, _ = w.Write([]byte(`{"id":100,"account_id":9,"name":"Quarterly planning","entries":[{"id":500},{"id":501}]}`))
-		case "/messages/501.json":
-			_, _ = w.Write([]byte(`{"id":501,"sender":{"id":3,"name":"Rick Sanchez","email_address":"rick@example.com"},
-				"addressed":{"directly":[{"id":1,"name":"Jane Doe","email_address":"jane@example.com"}]}}`))
+		case "/entries/501/replies/new.json":
+			_, _ = w.Write([]byte(`{"is_reply":true,"addressed":{
+				"directly":[{"id":3,"name":"Rick Sanchez","email_address":"rick@example.com"}],
+				"copied":[{"id":4,"name":"Cee Example","email_address":"cc@example.com"}]}}`))
 		case "/entries/501/forwards/new.json":
 			_, _ = w.Write([]byte(`{"subject":"Fwd: Quarterly planning","content":"<div>Quoted message</div>"}`))
 		case "/snippets.json":
@@ -263,8 +264,8 @@ func TestReplyLoadsAndSendsThroughThreadAccount(t *testing.T) {
 	if accountID, ok := ctxMsg.sdk.AccountID(); !ok || accountID != 9 {
 		t.Fatalf("reply SDK account = %d, %v", accountID, ok)
 	}
-	// The recipients come from the entry the reply answers, and reach whoever wrote it.
-	if want := []string{"jane@example.com", "rick@example.com"}; !slices.Equal(ctxMsg.to, want) {
+	// HEY's reply context has already removed the acting user and all their aliases.
+	if want := []string{"rick@example.com"}; !slices.Equal(ctxMsg.to, want) {
 		t.Errorf("to = %v, want %v", ctxMsg.to, want)
 	}
 	v.Update(ctxMsg)
@@ -278,67 +279,21 @@ func TestReplyLoadsAndSendsThroughThreadAccount(t *testing.T) {
 	}
 }
 
-func TestRecipientsForReplyTo(t *testing.T) {
-	contact := func(address string) generated.Contact {
-		return generated.Contact{EmailAddress: address}
+func TestRecipientsFromReplyContextPreserveServerExclusions(t *testing.T) {
+	contact := func(address string) generated.Contact { return generated.Contact{EmailAddress: address} }
+	addressed := generated.Addressed{
+		Directly:    []generated.Contact{contact("rick@example.com"), contact(" "), contact("rick@example.com")},
+		Copied:      []generated.Contact{contact("cc@example.com")},
+		Blindcopied: []generated.Contact{contact("bcc@example.com")},
 	}
-
-	for _, testCase := range []struct {
-		name           string
-		message        generated.Message
-		wantTo, wantCC []string
-		wantBCC        []string
-	}{
-		{
-			name: "the sender joins the To line",
-			message: generated.Message{
-				Sender: contact("rick@example.com"),
-				Addressed: generated.Addressed{
-					Directly:    []generated.Contact{contact("jane@example.com")},
-					Copied:      []generated.Contact{contact("cc@example.com")},
-					Blindcopied: []generated.Contact{contact("bcc@example.com")},
-				},
-			},
-			wantTo:  []string{"jane@example.com", "rick@example.com"},
-			wantCC:  []string{"cc@example.com"},
-			wantBCC: []string{"bcc@example.com"},
-		},
-		{
-			name: "the creator stands in for a missing sender",
-			message: generated.Message{
-				Creator:   contact("rick@example.com"),
-				Addressed: generated.Addressed{Directly: []generated.Contact{contact("jane@example.com")}},
-			},
-			wantTo: []string{"jane@example.com", "rick@example.com"},
-		},
-		{
-			name: "the sender is never addressed twice",
-			message: generated.Message{
-				Sender: contact("Rick@example.com"),
-				Addressed: generated.Addressed{
-					Directly: []generated.Contact{contact("rick@example.com")},
-					Copied:   []generated.Contact{contact("RICK@example.com")},
-				},
-			},
-			wantTo: []string{"Rick@example.com"},
-		},
-		{
-			name:    "an entry HEY tells us nothing about addresses nobody",
-			message: generated.Message{},
-		},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			to, cc, bcc := recipientsForReplyTo(testCase.message)
-			if !slices.Equal(to, testCase.wantTo) {
-				t.Errorf("to = %v, want %v", to, testCase.wantTo)
-			}
-			if !slices.Equal(cc, testCase.wantCC) {
-				t.Errorf("cc = %v, want %v", cc, testCase.wantCC)
-			}
-			if !slices.Equal(bcc, testCase.wantBCC) {
-				t.Errorf("bcc = %v, want %v", bcc, testCase.wantBCC)
-			}
-		})
+	to, cc, bcc := recipientsFromAddressed(addressed)
+	if !slices.Equal(to, []string{"rick@example.com"}) || !slices.Equal(cc, []string{"cc@example.com"}) || !slices.Equal(bcc, []string{"bcc@example.com"}) {
+		t.Errorf("reply-context recipients = to:%v cc:%v bcc:%v", to, cc, bcc)
+	}
+	for _, recipients := range [][]string{to, cc, bcc} {
+		if slices.Contains(recipients, "jane@example.com") {
+			t.Error("the client re-added an acting-user address omitted by HEY")
+		}
 	}
 }
 

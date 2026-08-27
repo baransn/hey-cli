@@ -17,20 +17,20 @@ import (
 	"github.com/basecamp/hey-cli/internal/apierr"
 )
 
-// messageAddressedToJane is entry 12 as HEY serves it: Rick wrote it, Jane was on the
-// To line and Cee on the CC line.
-const messageAddressedToJane = `{
-	"id": 12,
-	"creator": {"id": 3, "name": "Rick Sanchez", "email_address": "rick@example.com"},
-	"sender": {"id": 3, "name": "Rick Sanchez", "email_address": "rick@example.com"},
+// replyContextExcludingJane is HEY's authoritative draft: Rick and Cee participate in
+// the reply, while acting user Jane and all of her aliases have already been removed.
+const replyContextExcludingJane = `{
+	"is_reply": true,
 	"addressed": {
-		"directly": [{"id": 1, "name": "Jane Doe", "email_address": "jane@example.com"}],
+		"directly": [{"id": 3, "name": "Rick Sanchez", "email_address": "rick@example.com"}],
 		"copied": [{"id": 2, "name": "Cee Lo", "email_address": "cc@example.com"}]
 	}
 }`
 
-// messageWithoutRecipients is an entry HEY tells us nothing addressable about.
-const messageWithoutRecipients = `{"id": 12}`
+const replyContextWithoutRecipients = `{"is_reply":true,"addressed":{}}`
+
+// Shared command tests need any valid authoritative reply context.
+const messageAddressedToJane = replyContextExcludingJane
 
 // sentReply is what the server saw a reply arrive as.
 type sentReply struct {
@@ -43,11 +43,6 @@ type sentReply struct {
 	To                   []string
 	CC                   []string
 	BCC                  []string
-
-	// ReplyNewJSON, when set before the command runs, is what GET
-	// /entries/{id}/replies/new answers — HEY's own computed reply recipients.
-	// Empty means the endpoint 404s and the CLI falls back to computing locally.
-	ReplyNewJSON string
 }
 
 // threadReplyServer answers the typed topic, the latest entry's message, the identity
@@ -58,15 +53,11 @@ func threadReplyServer(t *testing.T, messageJSON string, entryIDs ...int64) (*ht
 	sent := &sentReply{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/replies/new.json"):
-			if sent.ReplyNewJSON == "" {
-				w.Header().Set("Content-Type", "application/json")
-				http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
-				return
-			}
+		case r.Method == http.MethodGet && r.URL.Path == "/entries/12/replies/new.json":
+			sent.MessageAccountFilter = r.URL.Query().Get("filtered_account_id")
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, sent.ReplyNewJSON)
-		case strings.Contains(r.URL.Path, "/replies"):
+			fmt.Fprint(w, messageJSON)
+		case r.Method == http.MethodPost && r.URL.Path == "/entries/12/replies.json":
 			if got := r.URL.Query().Get("filtered_account_id"); got != "9" {
 				t.Errorf("reply account = %q, want 9", got)
 			}
@@ -113,13 +104,6 @@ func threadReplyServer(t *testing.T, messageJSON string, entryIDs ...int64) (*ht
 				entries = append(entries, fmt.Sprintf(`{"id":%d}`, id))
 			}
 			fmt.Fprintf(w, `{"id":7,"account_id":9,"entries":[%s]}`, strings.Join(entries, ","))
-		case strings.HasPrefix(r.URL.Path, "/messages/"):
-			sent.MessageAccountFilter = r.URL.Query().Get("filtered_account_id")
-			if r.URL.Path != "/messages/12.json" {
-				t.Errorf("read %s, want the thread's latest entry", r.URL.Path)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, messageJSON)
 		default:
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.RequestURI())
 			http.Error(w, "not found", http.StatusNotFound)
@@ -146,7 +130,7 @@ func withSDKPointedAt(t *testing.T, server *httptest.Server) {
 }
 
 func TestResolveThreadReply(t *testing.T) {
-	server, sent := threadReplyServer(t, messageAddressedToJane, 11, 12)
+	server, sent := threadReplyServer(t, replyContextExcludingJane, 11, 12)
 	withSDKPointedAt(t, server)
 
 	target, err := resolveThreadReply(context.Background(), 7)
@@ -161,8 +145,8 @@ func TestResolveThreadReply(t *testing.T) {
 	if target.AccountID != 9 {
 		t.Errorf("account = %d, want 9", target.AccountID)
 	}
-	// The reply reaches whoever the entry was addressed to plus whoever wrote it.
-	if want := []string{"jane@example.com", "rick@example.com"}; !reflect.DeepEqual(target.Addressed.To, want) {
+	// The server included Rick and excluded acting user Jane before the client saw it.
+	if want := []string{"rick@example.com"}; !reflect.DeepEqual(target.Addressed.To, want) {
 		t.Errorf("to = %v, want %v", target.Addressed.To, want)
 	}
 	if want := []string{"cc@example.com"}; !reflect.DeepEqual(target.Addressed.CC, want) {
@@ -186,12 +170,11 @@ func TestResolveThreadReply(t *testing.T) {
 // now stands: the latest entry's recipients, not the first entry's.
 func TestResolveThreadReplyFollowsTheLatestEntrysRecipients(t *testing.T) {
 	server, _ := threadReplyServer(t, `{
-		"id": 12,
-		"creator": {"id": 4, "name": "Beth Smith", "email_address": "beth@example.com"},
+		"is_reply": true,
 		"addressed": {
 			"directly": [
-				{"id": 1, "name": "Jane Doe", "email_address": "jane@example.com"},
-				{"id": 5, "name": "Morty Smith", "email_address": "morty@example.com"}
+				{"id": 5, "name": "Morty Smith", "email_address": "morty@example.com"},
+				{"id": 4, "name": "Beth Smith", "email_address": "beth@example.com"}
 			]
 		}
 	}`, 11, 12)
@@ -202,7 +185,7 @@ func TestResolveThreadReplyFollowsTheLatestEntrysRecipients(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	want := []string{"jane@example.com", "morty@example.com", "beth@example.com"}
+	want := []string{"morty@example.com", "beth@example.com"}
 	if !reflect.DeepEqual(target.Addressed.To, want) {
 		t.Errorf("to = %v, want %v", target.Addressed.To, want)
 	}
@@ -211,7 +194,7 @@ func TestResolveThreadReplyFollowsTheLatestEntrysRecipients(t *testing.T) {
 // An unaddressed reply is saved as a draft rather than sent, so a thread we cannot read
 // recipients from is refused before anything is written.
 func TestResolveThreadReplyWithoutRecipients(t *testing.T) {
-	server, _ := threadReplyServer(t, messageWithoutRecipients, 11, 12)
+	server, _ := threadReplyServer(t, replyContextWithoutRecipients, 11, 12)
 	withSDKPointedAt(t, server)
 
 	_, err := resolveThreadReply(context.Background(), 7)
@@ -223,7 +206,7 @@ func TestResolveThreadReplyWithoutRecipients(t *testing.T) {
 }
 
 func TestResolveThreadReplyWithoutEntries(t *testing.T) {
-	server, _ := threadReplyServer(t, messageAddressedToJane)
+	server, _ := threadReplyServer(t, replyContextExcludingJane)
 	withSDKPointedAt(t, server)
 
 	_, err := resolveThreadReply(context.Background(), 7)
@@ -234,77 +217,28 @@ func TestResolveThreadReplyWithoutEntries(t *testing.T) {
 	}
 }
 
-func TestRecipientsForReplyTo(t *testing.T) {
-	contact := func(address string) generated.Contact {
-		return generated.Contact{EmailAddress: address}
+func TestReplyRecipientsPreserveServerExclusions(t *testing.T) {
+	contact := func(address string) generated.Contact { return generated.Contact{EmailAddress: address} }
+	addressed := generated.Addressed{
+		Directly:    []generated.Contact{contact("rick@example.com"), contact(" "), contact("rick@example.com")},
+		Copied:      []generated.Contact{contact("cc@example.com")},
+		Blindcopied: []generated.Contact{contact("bcc@example.com")},
 	}
-
-	for _, testCase := range []struct {
-		name    string
-		message generated.Message
-		want    replyRecipients
-	}{
-		{
-			name: "the sender joins the To line",
-			message: generated.Message{
-				Sender:    contact("rick@example.com"),
-				Addressed: generated.Addressed{Directly: []generated.Contact{contact("jane@example.com")}},
-			},
-			want: replyRecipients{To: []string{"jane@example.com", "rick@example.com"}},
-		},
-		{
-			name: "the creator stands in for a missing sender",
-			message: generated.Message{
-				Creator:   contact("rick@example.com"),
-				Addressed: generated.Addressed{Directly: []generated.Contact{contact("jane@example.com")}},
-			},
-			want: replyRecipients{To: []string{"jane@example.com", "rick@example.com"}},
-		},
-		{
-			name: "an entry addressed only to us still reaches the person who wrote it",
-			message: generated.Message{
-				Sender:    contact("rick@example.com"),
-				Addressed: generated.Addressed{Directly: []generated.Contact{contact("me@example.com")}},
-			},
-			want: replyRecipients{To: []string{"me@example.com", "rick@example.com"}},
-		},
-		{
-			name: "the sender is never addressed twice, whatever line it arrived on",
-			message: generated.Message{
-				Sender: contact("Rick@example.com"),
-				Addressed: generated.Addressed{
-					Directly:    []generated.Contact{contact("rick@example.com"), contact("jane@example.com")},
-					Copied:      []generated.Contact{contact("RICK@example.com")},
-					Blindcopied: []generated.Contact{contact("bcc@example.com")},
-				},
-			},
-			want: replyRecipients{
-				To:  []string{"jane@example.com", "Rick@example.com"},
-				BCC: []string{"bcc@example.com"},
-			},
-		},
-		{
-			name: "repeats and blanks are dropped",
-			message: generated.Message{
-				Sender: contact("rick@example.com"),
-				Addressed: generated.Addressed{
-					Directly: []generated.Contact{contact("jane@example.com"), contact(" "), contact("jane@example.com")},
-				},
-			},
-			want: replyRecipients{To: []string{"jane@example.com", "rick@example.com"}},
-		},
-		{
-			name:    "an entry HEY tells us nothing about addresses nobody",
-			message: generated.Message{},
-			want:    replyRecipients{},
-		},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			got := recipientsForReplyTo(testCase.message)
-			if !reflect.DeepEqual(got, testCase.want) {
-				t.Errorf("recipients = %+v, want %+v", got, testCase.want)
+	got := replyRecipientsFromAddressed(addressed)
+	want := replyRecipients{
+		To:  []string{"rick@example.com"},
+		CC:  []string{"cc@example.com"},
+		BCC: []string{"bcc@example.com"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("reply-context recipients = %+v, want %+v", got, want)
+	}
+	for _, recipients := range [][]string{got.To, got.CC, got.BCC} {
+		for _, address := range recipients {
+			if address == "jane@example.com" {
+				t.Error("the client re-added an acting-user address omitted by HEY")
 			}
-		})
+		}
 	}
 }
 
@@ -355,41 +289,6 @@ func runCLI(t *testing.T, server *httptest.Server, args ...string) error {
 	root.SetArgs(append([]string{"--json", "--base-url", server.URL}, args...))
 
 	return root.Execute()
-}
-
-// HEY's replies/new endpoint answers the reply's recipients with the acting user's own
-// addresses excluded — the exclusion the local computation cannot do. When it answers,
-// its list wins.
-func TestReplyPrefersTheServersComputedRecipients(t *testing.T) {
-	server, sent := threadReplyServer(t, messageAddressedToJane, 11, 12)
-	sent.ReplyNewJSON = `{"content":"<div>quoted</div>","is_reply":true,
-		"addressed":{"directly":[{"id":31,"name":"Rick Ramirez","email_address":"rick@example.com"}]}}`
-
-	if err := runCLI(t, server, "--account", "8", "reply", "7", "-m", "sounds good"); err != nil {
-		t.Fatalf("reply: %v", err)
-	}
-	if len(sent.To) != 1 || sent.To[0] != "rick@example.com" {
-		t.Errorf("to = %v, want the server-computed list alone", sent.To)
-	}
-	if len(sent.CC) != 0 {
-		t.Errorf("cc = %v, want none", sent.CC)
-	}
-}
-
-// An empty answer from replies/new means everyone HEY excludes is everyone there is —
-// a thread with yourself — and the local computation is what keeps that reply
-// addressable. The 404 case rides through every other test in this file, which runs
-// against a fake that does not serve the endpoint at all.
-func TestReplyFallsBackWhenTheServerAnswersNobody(t *testing.T) {
-	server, sent := threadReplyServer(t, messageAddressedToJane, 11, 12)
-	sent.ReplyNewJSON = `{"content":"<div>quoted</div>","is_reply":true,"addressed":{}}`
-
-	if err := runCLI(t, server, "--account", "8", "reply", "7", "-m", "note to self"); err != nil {
-		t.Fatalf("reply: %v", err)
-	}
-	if len(sent.To) == 0 {
-		t.Errorf("to = %v, want the locally computed recipients", sent.To)
-	}
 }
 
 func TestReplyDraftSavesInsteadOfSending(t *testing.T) {

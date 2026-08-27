@@ -88,8 +88,8 @@ func attachmentServer(t *testing.T) (*httptest.Server, *attachmentServerState) {
 			_, _ = w.Write([]byte(`{"id":1,"accounts":[{"id":9,"status":"active"}],"senders":[{"id":42,"account_id":9,"default":true}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/topics/7.json":
 			_, _ = w.Write([]byte(`{"id":7,"account_id":9,"entries":[{"id":11},{"id":12}]}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/messages/12.json":
-			_, _ = w.Write([]byte(messageAddressedToJane))
+		case r.Method == http.MethodGet && r.URL.Path == "/entries/12/replies/new.json":
+			_, _ = w.Write([]byte(replyContextExcludingJane))
 		case r.Method == http.MethodPost && r.URL.Path == "/entries/12/replies.json":
 			if got := r.URL.Query().Get("filtered_account_id"); got != "9" {
 				t.Errorf("reply account = %q, want 9", got)
