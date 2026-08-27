@@ -13,6 +13,8 @@ import (
 	"time"
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // eventFormCalendars is what the form is handed: the calendars an event can be filed on,
@@ -172,7 +174,7 @@ func TestEditEventFormPrefillsFromTheEvent(t *testing.T) {
 
 	// And an edit can move it: the picker steps, and the calendar goes with the save.
 	focusOn(form, eventFieldCalendar)
-	form.handleKey(keyPress("left"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("left"))
 	if got := form.values().CalendarID; got != 240334 {
 		t.Errorf("calendar = %d, want the one the picker stepped to", got)
 	}
@@ -210,7 +212,7 @@ func TestEventFormNamesTheAccountACalendarBelongsTo(t *testing.T) {
 	// The address is somebody else's text, so the escape sequence in it is stripped rather
 	// than printed at the terminal.
 	focusOn(form, eventFieldCalendar)
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 	if got := form.view(); !strings.Contains(got, "amelia@example.org") || strings.Contains(got, "\x1b[31m") {
 		t.Errorf("the second account reads %q", stripANSI(got))
 	}
@@ -248,7 +250,7 @@ func TestAllDayEventFormOffersDatesOnly(t *testing.T) {
 		time.Date(2026, 8, 20, 9, 0, 0, 0, time.Local), eventFormCalendars())
 
 	focusOn(form, eventFieldAllDay)
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if !form.values().AllDay {
 		t.Fatal("space did not turn all day on")
 	}
@@ -291,7 +293,7 @@ func TestEventFormSendsTheReadersClockInUTC(t *testing.T) {
 	// An all-day event is a date rather than a moment, and haystack reads it as one. Convert
 	// it and a birthday lands on the day before for everybody east of UTC.
 	focusOn(form, eventFieldAllDay)
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if values := form.values(); values.StartsAt != "2026-08-20" || values.EndsAt != "2026-08-21" {
 		t.Errorf("all-day dates = %q → %q, want the days as typed", values.StartsAt, values.EndsAt)
 	}
@@ -411,11 +413,11 @@ func TestEventFormLetsTheZoneListKeepTheKeys(t *testing.T) {
 		t.Error("the form gave away its keys before the list was open")
 	}
 
-	form.handleKey(keyPress("m"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("m"))
 	if !form.capturesKeys() {
 		t.Fatal("typing at the zone did not open the list")
 	}
-	form.handleKey(keyPress("tab"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("tab"))
 	if form.focus != eventFieldStarts || !form.capturesKeys() {
 		t.Error("tab left the zone list instead of filtering in it")
 	}
@@ -509,13 +511,13 @@ func TestEventFormNotifyTakesSeveralReminders(t *testing.T) {
 	// The arrows walk the presets and space turns the one under them on: the third along is
 	// 15 minutes, and the last is a day.
 	focusOn(form, eventFieldNotify)
-	form.handleKey(keyPress("right"))
-	form.handleKey(keyPress("right"))
-	form.handleKey(keyPress(" "))
-	form.handleKey(keyPress("left"))
-	form.handleKey(keyPress("left"))
-	form.handleKey(keyPress("left"))
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress("left"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("left"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("left"))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 
 	want := []time.Duration{15 * time.Minute, 24 * time.Hour}
 	got := form.values().Reminders
@@ -527,7 +529,7 @@ func TestEventFormNotifyTakesSeveralReminders(t *testing.T) {
 	}
 
 	// And space takes one off again.
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if got := form.values().Reminders; len(got) != 1 || got[0] != 15*time.Minute {
 		t.Errorf("reminders = %v, want the day's warning gone", got)
 	}
@@ -550,7 +552,7 @@ func TestEventFormKeepsTheRestBehindTheMoreRow(t *testing.T) {
 	}
 
 	focusOn(form, eventFieldMore)
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 
 	want := []string{"Calendar", "Name", "All day", "Starts", "Ends", "Notify", "More",
 		"Location", "Link", "Invites", "Notes", "Repeat", "Countdown", "Circle event"}
@@ -559,7 +561,7 @@ func TestEventFormKeepsTheRestBehindTheMoreRow(t *testing.T) {
 	}
 
 	// And space puts it away again.
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if slices.Contains(formLabels(form), "Notes") {
 		t.Error("space did not close the row again")
 	}
@@ -687,9 +689,9 @@ func TestEventFormRepeatSaysWhenItStops(t *testing.T) {
 
 	// The frequency steps with the arrows, and the end appears once there is something to end.
 	focusOn(form, eventFieldRepeat)
-	form.handleKey(keyPress("right"))
-	form.handleKey(keyPress("right"))
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 	want := &hey.RepeatParams{Frequency: hey.RepeatEveryWeek, Until: hey.RepeatUntilForever}
 	if got := form.values().Repeat; got == nil || *got != *want {
 		t.Fatalf("repeat = %+v, want %+v", got, want)
@@ -700,7 +702,7 @@ func TestEventFormRepeatSaysWhenItStops(t *testing.T) {
 
 	// Until a date.
 	focusOn(form, eventFieldRepeatUntil)
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 	form.repeat.untilDate.SetValue("2026-12-31")
 	want = &hey.RepeatParams{
 		Frequency: hey.RepeatEveryWeek, Until: hey.RepeatUntilDate, UntilDate: "2026-12-31",
@@ -710,7 +712,7 @@ func TestEventFormRepeatSaysWhenItStops(t *testing.T) {
 	}
 
 	// Or for a number of times.
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 	form.repeat.count.SetValue("12")
 	want = &hey.RepeatParams{Frequency: hey.RepeatEveryWeek, Until: hey.RepeatUntilCount, Count: 12}
 	if got := form.values().Repeat; got == nil || *got != *want {
@@ -760,12 +762,12 @@ func TestEventFormCountdownIsNoneUntilItIsAskedFor(t *testing.T) {
 	}
 
 	focusOn(form, eventFieldCountdown)
-	form.handleKey(keyPress("3"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("3"))
 	if !slices.Contains(form.fields(), eventFieldCountdownUnit) {
 		t.Fatal("a number did not bring out the unit")
 	}
 	focusOn(form, eventFieldCountdownUnit)
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 
 	want := hey.CountdownParams{Value: 3, Unit: hey.CountdownUnitWeeks}
 	if got := form.values().Countdown; got != want {
@@ -805,7 +807,7 @@ func TestEventFormCirclesTheEvent(t *testing.T) {
 		t.Error("a new event arrived circled")
 	}
 	focusOn(form, eventFieldCircle)
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if !form.values().Circled {
 		t.Error("space did not circle the event")
 	}
@@ -854,7 +856,7 @@ func TestEventFormRefusesWhatIsBehindTheMoreRow(t *testing.T) {
 		// The row was closed while it was typed into, which only takes hiding it again — the
 		// refusal brings it back so the reader can see the field it is about.
 		form.revealed = false
-		form.handleKey(keyPress("ctrl+s"))
+		form.handleKey(tuikeymap.Defaults(), keyPress("ctrl+s"))
 		if !form.revealed {
 			t.Errorf("%s: the refusal left the field hidden", tt.name)
 		}

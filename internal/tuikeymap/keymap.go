@@ -26,7 +26,21 @@ const (
 	ContextScreenerConfirm          Context = "screener.confirm"
 	ContextAccountPicker            Context = "account_picker"
 	ContextCalendar                 Context = "calendar"
-	ContextJournal                  Context = "journal"
+	ContextCalendarPicker           Context = "calendar.calendar_picker"
+	ContextCalendarTodoPicker       Context = "calendar.todo_picker"
+	ContextCalendarHabitPicker      Context = "calendar.habit_picker"
+	ContextCalendarTimeMenu         Context = "calendar.time_menu"
+	ContextCalendarTrackedTime      Context = "calendar.tracked_time"
+	ContextCalendarSettings         Context = "calendar.settings"
+	ContextCalendarEventForm        Context = "calendar.event_form"
+	ContextCalendarDateField        Context = "calendar.date_field"
+	ContextCalendarZonePicker       Context = "calendar.zone_picker"
+	ContextCalendarTimeTrackForm    Context = "calendar.time_track_form"
+	ContextSnippetPicker            Context = "mail.snippet_picker"
+	ContextJournal                  Context = "journal.list"
+	ContextJournalDetail            Context = "journal.detail"
+	ContextJournalPrompt            Context = "journal.prompt"
+	ContextJournalForm              Context = "journal.form"
 	ContextMailMovePicker           Context = "mail.move_picker"
 	ContextMailLabelPicker          Context = "mail.label_picker"
 	ContextMailCollectionPicker     Context = "mail.collection_picker"
@@ -54,6 +68,7 @@ const (
 	ActionFocusNext     = "app.focus_next"
 	ActionFocusPrevious = "app.focus_previous"
 	ActionOpenAccount   = "app.open_account"
+	ActionToggleHelp    = "app.toggle_help"
 
 	ActionSectionPrevious = "navigation.section.previous"
 	ActionSectionNext     = "navigation.section.next"
@@ -178,6 +193,7 @@ const (
 	ActionScreenerClose            = "screener.close"
 	ActionScreenerConfirmClear     = "screener.confirm_clear"
 	ActionScreenerCancelClear      = "screener.cancel_clear"
+	ActionScreenerToggleWording    = "screener.toggle_wording"
 
 	ActionAccountPickerNext     = "account_picker.next"
 	ActionAccountPickerPrevious = "account_picker.previous"
@@ -200,6 +216,49 @@ const (
 	ActionCalendarHabitNext      = "calendar.habit.next"
 	ActionCalendarHabitEdit      = "calendar.habit.edit"
 	ActionCalendarHabitDelete    = "calendar.habit.delete"
+	ActionCalendarEventAdd       = "calendar.event.add"
+	ActionCalendarEventEdit      = "calendar.event.edit"
+	ActionCalendarEventDelete    = "calendar.event.delete"
+	ActionCalendarHabits         = "calendar.habits"
+	ActionCalendarTodos          = "calendar.todos"
+	ActionCalendarCalendars      = "calendar.calendars"
+	ActionCalendarTimeTracking   = "calendar.time_tracking"
+	ActionCalendarSettings       = "calendar.settings"
+	ActionCalendarDayView        = "calendar.view.day"
+	ActionCalendarWeekView       = "calendar.view.week"
+	ActionCalendarYearView       = "calendar.view.year"
+	ActionCalendarPreviousSpan   = "calendar.previous_span"
+	ActionCalendarNextSpan       = "calendar.next_span"
+	ActionCalendarToday          = "calendar.today"
+	ActionCalendarOpenYearDay    = "calendar.open_year_day"
+
+	ActionCalendarPickerNext       = "calendar.calendar_picker.next"
+	ActionCalendarPickerPrevious   = "calendar.calendar_picker.previous"
+	ActionCalendarPickerToggle     = "calendar.calendar_picker.toggle"
+	ActionCalendarPickerClose      = "calendar.calendar_picker.close"
+	ActionCalendarTodoNext         = "calendar.todo_picker.next"
+	ActionCalendarTodoPrevious     = "calendar.todo_picker.previous"
+	ActionCalendarTodoAdd          = "calendar.todo_picker.add"
+	ActionCalendarTodoEdit         = "calendar.todo_picker.edit"
+	ActionCalendarTodoToggle       = "calendar.todo_picker.toggle"
+	ActionCalendarTodoDelete       = "calendar.todo_picker.delete"
+	ActionCalendarTodoClose        = "calendar.todo_picker.close"
+	ActionCalendarHabitNextItem    = "calendar.habit_picker.next"
+	ActionCalendarHabitPrevItem    = "calendar.habit_picker.previous"
+	ActionCalendarHabitCreate      = "calendar.habit_picker.create"
+	ActionCalendarHabitToggle      = "calendar.habit_picker.toggle"
+	ActionCalendarHabitEditItem    = "calendar.habit_picker.edit"
+	ActionCalendarHabitDeleteItem  = "calendar.habit_picker.delete"
+	ActionCalendarHabitClose       = "calendar.habit_picker.close"
+	ActionCalendarTimeMenuNext     = "calendar.time_menu.next"
+	ActionCalendarTimeMenuPrevious = "calendar.time_menu.previous"
+	ActionCalendarTimeMenuOpen     = "calendar.time_menu.open"
+	ActionCalendarTimeMenuClose    = "calendar.time_menu.close"
+	ActionCalendarTrackedNext      = "calendar.tracked_time.next"
+	ActionCalendarTrackedPrevious  = "calendar.tracked_time.previous"
+	ActionCalendarTrackedEdit      = "calendar.tracked_time.edit"
+	ActionCalendarTrackedDelete    = "calendar.tracked_time.delete"
+	ActionCalendarTrackedClose     = "calendar.tracked_time.close"
 
 	ActionJournalLineDown     = "journal.line_down"
 	ActionJournalLineUp       = "journal.line_up"
@@ -211,6 +270,20 @@ const (
 	ActionJournalGotoBottom   = "journal.goto_bottom"
 	ActionJournalLeft         = "journal.left"
 	ActionJournalRight        = "journal.right"
+	ActionJournalOpen         = "journal.open"
+	ActionJournalAddToday     = "journal.add_today"
+	ActionJournalEdit         = "journal.edit"
+	ActionJournalSearch       = "journal.search"
+	ActionJournalGoToDate     = "journal.go_to_date"
+	ActionJournalToday        = "journal.today"
+	ActionJournalRefresh      = "journal.refresh"
+	ActionJournalClearSearch  = "journal.clear_search"
+	ActionJournalDetailEdit   = "journal.detail.edit"
+	ActionJournalDetailToday  = "journal.detail.today"
+	ActionJournalDetailRemove = "journal.detail.remove"
+	ActionJournalPromptSubmit = "journal.prompt.submit"
+	ActionJournalFormSave     = "journal.form.save"
+	ActionJournalFormRemove   = "journal.form.remove"
 
 	ActionMailMovePickerNext               = "mail.move_picker.next"
 	ActionMailMovePickerPrevious           = "mail.move_picker.previous"
@@ -257,20 +330,48 @@ const (
 	ActionMailLimitApply                   = "mail.limit_form.apply"
 	ActionMailJumpSubmit                   = "mail.jump_form.submit"
 
-	ActionContactsFormNextField          = "contacts.form.next_field"
-	ActionContactsFormPreviousField      = "contacts.form.previous_field"
-	ActionContactsFormSave               = "contacts.form.save"
-	ActionContactsNoteFormSave           = "contacts.note_form.save"
-	ActionCalendarHabitFormNextField     = "calendar.habit_form.next_field"
-	ActionCalendarHabitFormPreviousField = "calendar.habit_form.previous_field"
-	ActionCalendarHabitFormSave          = "calendar.habit_form.save"
-	ActionTimeCategoriesNext             = "calendar.time_categories.next"
-	ActionTimeCategoriesPrevious         = "calendar.time_categories.previous"
-	ActionTimeCategoriesCreate           = "calendar.time_categories.create"
-	ActionTimeCategoriesRename           = "calendar.time_categories.rename"
-	ActionTimeCategoriesDelete           = "calendar.time_categories.delete"
-	ActionTimeCategoriesClose            = "calendar.time_categories.close"
-	ActionTimeCategoryFormSave           = "calendar.time_category_form.save"
+	ActionContactsFormNextField           = "contacts.form.next_field"
+	ActionContactsFormPreviousField       = "contacts.form.previous_field"
+	ActionContactsFormSave                = "contacts.form.save"
+	ActionContactsNoteFormSave            = "contacts.note_form.save"
+	ActionCalendarHabitFormNextField      = "calendar.habit_form.next_field"
+	ActionCalendarHabitFormPreviousField  = "calendar.habit_form.previous_field"
+	ActionCalendarHabitFormSave           = "calendar.habit_form.save"
+	ActionTimeCategoriesNext              = "calendar.time_categories.next"
+	ActionTimeCategoriesPrevious          = "calendar.time_categories.previous"
+	ActionTimeCategoriesCreate            = "calendar.time_categories.create"
+	ActionTimeCategoriesRename            = "calendar.time_categories.rename"
+	ActionTimeCategoriesDelete            = "calendar.time_categories.delete"
+	ActionTimeCategoriesClose             = "calendar.time_categories.close"
+	ActionTimeCategoryFormSave            = "calendar.time_category_form.save"
+	ActionCalendarHabitFormPreviousChoice = "calendar.habit_form.previous_choice"
+	ActionCalendarHabitFormNextChoice     = "calendar.habit_form.next_choice"
+	ActionCalendarHabitFormToggle         = "calendar.habit_form.toggle"
+	ActionCalendarSettingsNextField       = "calendar.settings.next_field"
+	ActionCalendarSettingsPreviousField   = "calendar.settings.previous_field"
+	ActionCalendarSettingsSave            = "calendar.settings.save"
+	ActionCalendarSettingsPreviousChoice  = "calendar.settings.previous_choice"
+	ActionCalendarSettingsNextChoice      = "calendar.settings.next_choice"
+	ActionCalendarSettingsToggle          = "calendar.settings.toggle"
+	ActionCalendarEventFormNextField      = "calendar.event_form.next_field"
+	ActionCalendarEventFormPreviousField  = "calendar.event_form.previous_field"
+	ActionCalendarEventFormSave           = "calendar.event_form.save"
+	ActionCalendarEventFormToggle         = "calendar.event_form.toggle"
+	ActionCalendarEventFormPreviousChoice = "calendar.event_form.previous_choice"
+	ActionCalendarEventFormNextChoice     = "calendar.event_form.next_choice"
+	ActionCalendarDateNext                = "calendar.date_field.next_day"
+	ActionCalendarDatePrevious            = "calendar.date_field.previous_day"
+	ActionCalendarZoneNext                = "calendar.zone_picker.next"
+	ActionCalendarZonePrevious            = "calendar.zone_picker.previous"
+	ActionCalendarZoneSelect              = "calendar.zone_picker.select"
+	ActionCalendarTimeTrackNextField      = "calendar.time_track_form.next_field"
+	ActionCalendarTimeTrackPreviousField  = "calendar.time_track_form.previous_field"
+	ActionCalendarTimeTrackSave           = "calendar.time_track_form.save"
+	ActionCalendarTimeTrackPreviousChoice = "calendar.time_track_form.previous_choice"
+	ActionCalendarTimeTrackNextChoice     = "calendar.time_track_form.next_choice"
+	ActionSnippetNext                     = "mail.snippet_picker.next"
+	ActionSnippetPrevious                 = "mail.snippet_picker.previous"
+	ActionSnippetSelect                   = "mail.snippet_picker.select"
 )
 
 type Action struct {
@@ -286,6 +387,7 @@ var actions = []Action{
 	{Name: ActionFocusNext, Context: ContextGlobal, Description: "next focus row", Defaults: []string{"tab"}},
 	{Name: ActionFocusPrevious, Context: ContextGlobal, Description: "previous focus row", Defaults: []string{"shift+tab"}},
 	{Name: ActionOpenAccount, Context: ContextGlobal, Description: "mail account", Defaults: []string{"ctrl+a"}},
+	{Name: ActionToggleHelp, Context: ContextGlobal, Description: "toggle help", Defaults: []string{"?"}},
 
 	{Name: ActionSectionPrevious, Context: ContextSectionNav, Description: "previous section", Defaults: []string{"left"}},
 	{Name: ActionSectionNext, Context: ContextSectionNav, Description: "next section", Defaults: []string{"right"}},
@@ -411,39 +513,69 @@ var actions = []Action{
 	{Name: ActionScreenerClose, Context: ContextScreenerList, Description: "back to mail", Defaults: []string{"q"}},
 	{Name: ActionScreenerConfirmClear, Context: ContextScreenerConfirm, Description: "clear all unscreened email", Defaults: []string{"y", "enter"}},
 	{Name: ActionScreenerCancelClear, Context: ContextScreenerConfirm, Description: "cancel", Defaults: []string{"n", "q"}},
+	{Name: ActionScreenerToggleWording, Context: ContextScreenerList, Description: "toggle emphatic no", Defaults: []string{"F"}},
 
 	{Name: ActionAccountPickerNext, Context: ContextAccountPicker, Description: "next account", Defaults: []string{"down", "j"}},
 	{Name: ActionAccountPickerPrevious, Context: ContextAccountPicker, Description: "previous account", Defaults: []string{"up", "k"}},
 	{Name: ActionAccountPickerSelect, Context: ContextAccountPicker, Description: "switch account", Defaults: []string{"enter"}},
 
-	{Name: ActionCalendarLineDown, Context: ContextCalendar, Description: "line down", Defaults: []string{"down", "j"}},
-	{Name: ActionCalendarLineUp, Context: ContextCalendar, Description: "line up", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarLineDown, Context: ContextCalendar, Description: "down", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarLineUp, Context: ContextCalendar, Description: "up", Defaults: []string{"up", "k"}},
 	{Name: ActionCalendarPageDown, Context: ContextCalendar, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
-	{Name: ActionCalendarPageUp, Context: ContextCalendar, Description: "page up", Defaults: []string{"b", "pgup"}},
+	{Name: ActionCalendarPageUp, Context: ContextCalendar, Description: "page up", Defaults: []string{"pgup"}},
 	{Name: ActionCalendarHalfPageDown, Context: ContextCalendar, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
 	{Name: ActionCalendarHalfPageUp, Context: ContextCalendar, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
-	{Name: ActionCalendarGotoTop, Context: ContextCalendar, Description: "go to top", Defaults: []string{"g"}},
-	{Name: ActionCalendarGotoBottom, Context: ContextCalendar, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionCalendarGotoTop, Context: ContextCalendar, Description: "go to top", Defaults: []string{"home"}},
+	{Name: ActionCalendarGotoBottom, Context: ContextCalendar, Description: "go to bottom", Defaults: []string{"end"}},
 	{Name: ActionCalendarLeft, Context: ContextCalendar, Description: "left", Defaults: []string{"left", "h"}},
-	{Name: ActionCalendarRight, Context: ContextCalendar, Description: "right", Defaults: []string{"right", "l"}},
+	{Name: ActionCalendarRight, Context: ContextCalendar, Description: "right", Defaults: []string{"right"}},
 	{Name: ActionCalendarNextView, Context: ContextCalendar, Description: "next calendar view", Defaults: []string{"v"}},
 	{Name: ActionCalendarTimeCategories, Context: ContextCalendar, Description: "time categories", Defaults: []string{"c"}},
-	{Name: ActionCalendarHabitAdd, Context: ContextCalendar, Description: "create habit", Defaults: []string{"a"}},
-	{Name: ActionCalendarHabitPrevious, Context: ContextCalendar, Description: "previous habit", Defaults: []string{"["}},
-	{Name: ActionCalendarHabitNext, Context: ContextCalendar, Description: "next habit", Defaults: []string{"]"}},
-	{Name: ActionCalendarHabitEdit, Context: ContextCalendar, Description: "edit habit", Defaults: []string{"e"}},
-	{Name: ActionCalendarHabitDelete, Context: ContextCalendar, Description: "delete habit", Defaults: []string{"x"}},
+	{Name: ActionCalendarHabitAdd, Context: ContextCalendar, Description: "create habit", Defaults: []string{}},
+	{Name: ActionCalendarHabitPrevious, Context: ContextCalendar, Description: "previous habit", Defaults: []string{}},
+	{Name: ActionCalendarHabitNext, Context: ContextCalendar, Description: "next habit", Defaults: []string{}},
+	{Name: ActionCalendarHabitEdit, Context: ContextCalendar, Description: "edit habit", Defaults: []string{}},
+	{Name: ActionCalendarHabitDelete, Context: ContextCalendar, Description: "delete habit", Defaults: []string{}},
+	{Name: ActionCalendarEventAdd, Context: ContextCalendar, Description: "new event", Defaults: []string{"a"}},
+	{Name: ActionCalendarEventEdit, Context: ContextCalendar, Description: "edit event", Defaults: []string{"e"}},
+	{Name: ActionCalendarEventDelete, Context: ContextCalendar, Description: "delete event", Defaults: []string{"x"}},
+	{Name: ActionCalendarHabits, Context: ContextCalendar, Description: "habits", Defaults: []string{"b"}},
+	{Name: ActionCalendarTodos, Context: ContextCalendar, Description: "to-dos", Defaults: []string{"s"}},
+	{Name: ActionCalendarCalendars, Context: ContextCalendar, Description: "calendars", Defaults: []string{"g"}},
+	{Name: ActionCalendarTimeTracking, Context: ContextCalendar, Description: "time tracking", Defaults: []string{"l"}},
+	{Name: ActionCalendarSettings, Context: ContextCalendar, Description: "settings", Defaults: []string{","}},
+	{Name: ActionCalendarDayView, Context: ContextCalendar, Description: "day view", Defaults: []string{"1"}},
+	{Name: ActionCalendarWeekView, Context: ContextCalendar, Description: "week view", Defaults: []string{"2"}},
+	{Name: ActionCalendarYearView, Context: ContextCalendar, Description: "year view", Defaults: []string{"3"}},
+	{Name: ActionCalendarPreviousSpan, Context: ContextCalendar, Description: "previous span", Defaults: []string{"p"}},
+	{Name: ActionCalendarNextSpan, Context: ContextCalendar, Description: "next span", Defaults: []string{"n"}},
+	{Name: ActionCalendarToday, Context: ContextCalendar, Description: "today", Defaults: []string{"t"}},
+	{Name: ActionCalendarOpenYearDay, Context: ContextCalendar, Description: "open day", Defaults: []string{"enter"}},
 
-	{Name: ActionJournalLineDown, Context: ContextJournal, Description: "line down", Defaults: []string{"down", "j"}},
-	{Name: ActionJournalLineUp, Context: ContextJournal, Description: "line up", Defaults: []string{"up", "k"}},
-	{Name: ActionJournalPageDown, Context: ContextJournal, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
-	{Name: ActionJournalPageUp, Context: ContextJournal, Description: "page up", Defaults: []string{"b", "pgup"}},
-	{Name: ActionJournalHalfPageDown, Context: ContextJournal, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
-	{Name: ActionJournalHalfPageUp, Context: ContextJournal, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
-	{Name: ActionJournalGotoTop, Context: ContextJournal, Description: "go to top", Defaults: []string{"g"}},
-	{Name: ActionJournalGotoBottom, Context: ContextJournal, Description: "go to bottom", Defaults: []string{"G"}},
-	{Name: ActionJournalLeft, Context: ContextJournal, Description: "left", Defaults: []string{"left", "h"}},
-	{Name: ActionJournalRight, Context: ContextJournal, Description: "right", Defaults: []string{"right", "l"}},
+	{Name: ActionJournalLineDown, Context: ContextJournal, Description: "next entry", Defaults: []string{"down", "j"}},
+	{Name: ActionJournalLineUp, Context: ContextJournal, Description: "previous entry", Defaults: []string{"up", "k"}},
+	{Name: ActionJournalPageDown, Context: ContextJournal, Description: "page down", Defaults: []string{"pgdown"}},
+	{Name: ActionJournalPageUp, Context: ContextJournal, Description: "page up", Defaults: []string{"pgup"}},
+	{Name: ActionJournalHalfPageDown, Context: ContextJournal, Description: "half page down", Defaults: []string{"ctrl+d"}},
+	{Name: ActionJournalHalfPageUp, Context: ContextJournal, Description: "half page up", Defaults: []string{"ctrl+u"}},
+	{Name: ActionJournalGotoTop, Context: ContextJournal, Description: "go to top", Defaults: []string{"home"}},
+	{Name: ActionJournalGotoBottom, Context: ContextJournal, Description: "go to bottom", Defaults: []string{"end"}},
+	{Name: ActionJournalLeft, Context: ContextJournal, Description: "left", Defaults: []string{}},
+	{Name: ActionJournalRight, Context: ContextJournal, Description: "right", Defaults: []string{}},
+	{Name: ActionJournalOpen, Context: ContextJournal, Description: "open", Defaults: []string{"enter"}},
+	{Name: ActionJournalAddToday, Context: ContextJournal, Description: "add today", Defaults: []string{"a"}},
+	{Name: ActionJournalEdit, Context: ContextJournal, Description: "edit", Defaults: []string{"e"}},
+	{Name: ActionJournalSearch, Context: ContextJournal, Description: "search", Defaults: []string{"/"}},
+	{Name: ActionJournalGoToDate, Context: ContextJournal, Description: "go to date", Defaults: []string{"g"}},
+	{Name: ActionJournalToday, Context: ContextJournal, Description: "today", Defaults: []string{"t"}},
+	{Name: ActionJournalRefresh, Context: ContextJournal, Description: "refresh", Defaults: []string{"r"}},
+	{Name: ActionJournalClearSearch, Context: ContextJournal, Description: "clear search", Defaults: []string{"c"}},
+	{Name: ActionJournalDetailEdit, Context: ContextJournalDetail, Description: "edit", Defaults: []string{"e"}},
+	{Name: ActionJournalDetailToday, Context: ContextJournalDetail, Description: "today", Defaults: []string{"t"}},
+	{Name: ActionJournalDetailRemove, Context: ContextJournalDetail, Description: "remove", Defaults: []string{"x"}},
+	{Name: ActionJournalPromptSubmit, Context: ContextJournalPrompt, Description: "submit", Defaults: []string{"enter"}},
+	{Name: ActionJournalFormSave, Context: ContextJournalForm, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionJournalFormRemove, Context: ContextJournalForm, Description: "remove", Defaults: []string{"ctrl+d"}},
 
 	{Name: ActionMailMovePickerNext, Context: ContextMailMovePicker, Description: "next destination", Defaults: []string{"down", "j"}},
 	{Name: ActionMailMovePickerPrevious, Context: ContextMailMovePicker, Description: "previous destination", Defaults: []string{"up", "k"}},
@@ -504,6 +636,61 @@ var actions = []Action{
 	{Name: ActionTimeCategoriesDelete, Context: ContextTimeCategories, Description: "delete", Defaults: []string{"x"}},
 	{Name: ActionTimeCategoriesClose, Context: ContextTimeCategories, Description: "back", Defaults: []string{"q"}},
 	{Name: ActionTimeCategoryFormSave, Context: ContextTimeCategoryForm, Description: "save", Defaults: []string{"enter"}},
+	{Name: ActionCalendarHabitFormPreviousChoice, Context: ContextCalendarHabitForm, Description: "previous choice", Defaults: []string{"left", "up"}},
+	{Name: ActionCalendarHabitFormNextChoice, Context: ContextCalendarHabitForm, Description: "next choice", Defaults: []string{"right", "down"}},
+	{Name: ActionCalendarHabitFormToggle, Context: ContextCalendarHabitForm, Description: "toggle", Defaults: []string{"space"}},
+	{Name: ActionCalendarPickerNext, Context: ContextCalendarPicker, Description: "next calendar", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarPickerPrevious, Context: ContextCalendarPicker, Description: "previous calendar", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarPickerToggle, Context: ContextCalendarPicker, Description: "toggle calendar", Defaults: []string{"enter", "space"}},
+	{Name: ActionCalendarPickerClose, Context: ContextCalendarPicker, Description: "close", Defaults: []string{"q"}},
+	{Name: ActionCalendarTodoNext, Context: ContextCalendarTodoPicker, Description: "next to-do", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarTodoPrevious, Context: ContextCalendarTodoPicker, Description: "previous to-do", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarTodoAdd, Context: ContextCalendarTodoPicker, Description: "new to-do", Defaults: []string{"a"}},
+	{Name: ActionCalendarTodoEdit, Context: ContextCalendarTodoPicker, Description: "rename to-do", Defaults: []string{"e"}},
+	{Name: ActionCalendarTodoToggle, Context: ContextCalendarTodoPicker, Description: "toggle to-do", Defaults: []string{"enter"}},
+	{Name: ActionCalendarTodoDelete, Context: ContextCalendarTodoPicker, Description: "delete to-do", Defaults: []string{"x"}},
+	{Name: ActionCalendarTodoClose, Context: ContextCalendarTodoPicker, Description: "close", Defaults: []string{"q"}},
+	{Name: ActionCalendarHabitNextItem, Context: ContextCalendarHabitPicker, Description: "next habit", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarHabitPrevItem, Context: ContextCalendarHabitPicker, Description: "previous habit", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarHabitCreate, Context: ContextCalendarHabitPicker, Description: "new habit", Defaults: []string{"a"}},
+	{Name: ActionCalendarHabitToggle, Context: ContextCalendarHabitPicker, Description: "toggle habit", Defaults: []string{"enter"}},
+	{Name: ActionCalendarHabitEditItem, Context: ContextCalendarHabitPicker, Description: "edit habit", Defaults: []string{"e"}},
+	{Name: ActionCalendarHabitDeleteItem, Context: ContextCalendarHabitPicker, Description: "delete habit", Defaults: []string{"x"}},
+	{Name: ActionCalendarHabitClose, Context: ContextCalendarHabitPicker, Description: "close", Defaults: []string{"q"}},
+	{Name: ActionCalendarTimeMenuNext, Context: ContextCalendarTimeMenu, Description: "next", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarTimeMenuPrevious, Context: ContextCalendarTimeMenu, Description: "previous", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarTimeMenuOpen, Context: ContextCalendarTimeMenu, Description: "open", Defaults: []string{"enter", "space"}},
+	{Name: ActionCalendarTimeMenuClose, Context: ContextCalendarTimeMenu, Description: "close", Defaults: []string{"q"}},
+	{Name: ActionCalendarTrackedNext, Context: ContextCalendarTrackedTime, Description: "next track", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarTrackedPrevious, Context: ContextCalendarTrackedTime, Description: "previous track", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarTrackedEdit, Context: ContextCalendarTrackedTime, Description: "edit track", Defaults: []string{"e"}},
+	{Name: ActionCalendarTrackedDelete, Context: ContextCalendarTrackedTime, Description: "delete track", Defaults: []string{"x"}},
+	{Name: ActionCalendarTrackedClose, Context: ContextCalendarTrackedTime, Description: "close", Defaults: []string{"q"}},
+	{Name: ActionCalendarSettingsNextField, Context: ContextCalendarSettings, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionCalendarSettingsPreviousField, Context: ContextCalendarSettings, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionCalendarSettingsSave, Context: ContextCalendarSettings, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionCalendarSettingsPreviousChoice, Context: ContextCalendarSettings, Description: "previous choice", Defaults: []string{"left", "up"}},
+	{Name: ActionCalendarSettingsNextChoice, Context: ContextCalendarSettings, Description: "next choice", Defaults: []string{"right", "down"}},
+	{Name: ActionCalendarSettingsToggle, Context: ContextCalendarSettings, Description: "toggle", Defaults: []string{"space"}},
+	{Name: ActionCalendarEventFormNextField, Context: ContextCalendarEventForm, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionCalendarEventFormPreviousField, Context: ContextCalendarEventForm, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionCalendarEventFormSave, Context: ContextCalendarEventForm, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionCalendarEventFormToggle, Context: ContextCalendarEventForm, Description: "toggle", Defaults: []string{"space"}},
+	{Name: ActionCalendarEventFormPreviousChoice, Context: ContextCalendarEventForm, Description: "previous choice", Defaults: []string{"left", "up"}},
+	{Name: ActionCalendarEventFormNextChoice, Context: ContextCalendarEventForm, Description: "next choice", Defaults: []string{"right", "down"}},
+	{Name: ActionCalendarDateNext, Context: ContextCalendarDateField, Description: "next day", Defaults: []string{"up", "+", "="}},
+	{Name: ActionCalendarDatePrevious, Context: ContextCalendarDateField, Description: "previous day", Defaults: []string{"down", "-"}},
+	{Name: ActionCalendarZoneNext, Context: ContextCalendarZonePicker, Description: "next zone", Defaults: []string{"down"}},
+	{Name: ActionCalendarZonePrevious, Context: ContextCalendarZonePicker, Description: "previous zone", Defaults: []string{"up"}},
+	{Name: ActionCalendarZoneSelect, Context: ContextCalendarZonePicker, Description: "select zone", Defaults: []string{"enter"}},
+	{Name: ActionCalendarTimeTrackNextField, Context: ContextCalendarTimeTrackForm, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionCalendarTimeTrackPreviousField, Context: ContextCalendarTimeTrackForm, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionCalendarTimeTrackSave, Context: ContextCalendarTimeTrackForm, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionCalendarTimeTrackPreviousChoice, Context: ContextCalendarTimeTrackForm, Description: "previous choice", Defaults: []string{"up"}},
+	{Name: ActionCalendarTimeTrackNextChoice, Context: ContextCalendarTimeTrackForm, Description: "next choice", Defaults: []string{"down"}},
+	{Name: ActionSnippetNext, Context: ContextSnippetPicker, Description: "next snippet", Defaults: []string{"down"}},
+	{Name: ActionSnippetPrevious, Context: ContextSnippetPicker, Description: "previous snippet", Defaults: []string{"up"}},
+	{Name: ActionSnippetSelect, Context: ContextSnippetPicker, Description: "insert snippet", Defaults: []string{"enter"}},
 }
 
 type Map struct {
@@ -608,6 +795,7 @@ var activeContextSets = [][]Context{
 	{ContextGlobal, ContextAccountPicker},
 	{ContextGlobal, ContextCalendar},
 	{ContextGlobal, ContextJournal},
+	{ContextGlobal, ContextJournalDetail},
 }
 
 func ValidateKey(key string) error {

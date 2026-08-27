@@ -18,6 +18,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type eventFormMode int
@@ -716,23 +717,25 @@ func (f *eventForm) capturesKeys() bool {
 	return picker != nil && picker.capturesKeys()
 }
 
-func (f *eventForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *eventForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
 	if f.capturesKeys() {
-		return f.picker(f.focus).handleKey(msg), false
+		return f.picker(f.focus).handleKey(keys, msg), false
+	}
+	// Enter in notes is text editing, even though it advances every other field.
+	if f.focus == eventFieldNotes && msg.Key().Code == tea.KeyEnter {
+		return f.update(msg), false
 	}
 
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	action := keys.Action(tuikeymap.ContextCalendarEventForm, msg.String())
+	switch action {
+	case tuikeymap.ActionCalendarEventFormPreviousField:
 		return f.step(-1), false
-	case msg.Key().Code == tea.KeyTab:
+	case tuikeymap.ActionCalendarEventFormNextField:
 		return f.step(1), false
-	// Enter moves on everywhere but the notes, where it is a new line and tab is the way out.
-	case msg.Key().Code == tea.KeyEnter && f.focus != eventFieldNotes:
-		return f.step(1), false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionCalendarEventFormSave:
 		if problem := f.validate(); problem != "" {
 			f.status = problem
 			f.isError = true
@@ -747,35 +750,49 @@ func (f *eventForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 
+	delta := 0
+	switch action {
+	case tuikeymap.ActionCalendarEventFormPreviousChoice:
+		delta = -1
+	case tuikeymap.ActionCalendarEventFormNextChoice:
+		delta = 1
+	}
+	toggle := action == tuikeymap.ActionCalendarEventFormToggle
 	switch f.focus {
 	case eventFieldCalendar:
-		if len(f.calendars) > 0 {
-			f.calendar = wrapIndex(f.calendar, len(f.calendars), msg)
+		if len(f.calendars) > 0 && delta != 0 {
+			f.calendar = wrapIndex(f.calendar, len(f.calendars), delta)
 		}
 	case eventFieldNotify:
-		f.handleNotifyKey(msg)
+		f.handleNotifyAction(delta, toggle)
 	case eventFieldAllDay:
-		if isSpace(msg) {
+		if toggle {
 			f.setAllDay(!f.allDay)
 		}
 	case eventFieldMore:
-		if isSpace(msg) {
+		if toggle {
 			f.revealed = !f.revealed
 		}
 	case eventFieldCircle:
-		if isSpace(msg) {
+		if toggle {
 			f.circled = !f.circled
 		}
 	case eventFieldStarts, eventFieldEnds:
-		return f.picker(f.focus).handleKey(msg), false
+		return f.picker(f.focus).handleKey(keys, msg), false
 	case eventFieldNotes:
 		return f.update(msg), false
 	case eventFieldRepeat:
-		f.repeat.stepFrequency(msg)
+		if delta != 0 {
+			f.repeat.stepFrequency(delta)
+		}
 	case eventFieldRepeatUntil:
-		f.repeat.stepUntil(msg)
+		if delta != 0 {
+			f.repeat.stepUntil(delta)
+		}
 	case eventFieldCountdownUnit:
-		f.countdownUnit = wrapIndex(f.countdownUnit, len(eventCountdownUnits), msg)
+		if delta != 0 {
+			f.countdownUnit = wrapIndex(f.countdownUnit, len(eventCountdownUnits), delta)
+		}
 	default:
 		return f.update(msg), false
 	}
@@ -797,11 +814,6 @@ func (f *eventForm) update(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func isSpace(msg tea.KeyPressMsg) bool {
-	s := msg.String()
-	return s == " " || s == "space"
-}
-
 func (f *eventForm) setAllDay(allDay bool) {
 	f.allDay = allDay
 	f.starts.setAllDay(allDay)
@@ -811,36 +823,47 @@ func (f *eventForm) setAllDay(allDay bool) {
 // handleNotifyKey walks the notice periods with the arrows and toggles the one it is on with
 // space, the same key the all-day checkbox takes. Several can be on at once: HEY takes a set,
 // and a reader who wants a day's warning and a nudge on the hour should not have to choose.
-func (f *eventForm) handleNotifyKey(msg tea.KeyPressMsg) {
-	if isSpace(msg) {
+func (f *eventForm) handleNotifyAction(delta int, toggle bool) {
+	if toggle {
 		f.chosenReminders[f.notify] = !f.chosenReminders[f.notify]
 		return
 	}
-	f.notify = wrapIndex(f.notify, len(eventReminders), msg)
+	if delta != 0 {
+		f.notify = wrapIndex(f.notify, len(eventReminders), delta)
+	}
 }
 
-func (f *eventForm) helpBindings() []helpBinding {
+func (f *eventForm) helpBindings(keys tuikeymap.Map) []helpBinding {
 	if picker := f.picker(f.focus); picker != nil && picker.capturesKeys() {
-		return picker.helpBindings()
+		return picker.helpBindings(keys)
 	}
 
-	bindings := []helpBinding{{"tab", "next field"}}
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarEventFormNextField,
+		tuikeymap.ActionCalendarEventFormPreviousField,
+	)
 	if picker := f.picker(f.focus); picker != nil {
-		bindings = append(bindings, picker.helpBindings()...)
+		bindings = append(bindings, picker.helpBindings(keys)...)
 	}
 	switch f.focus {
 	case eventFieldCalendar, eventFieldRepeat, eventFieldRepeatUntil, eventFieldCountdownUnit:
-		bindings = append(bindings, helpBinding{"←→", "choose"})
-	case eventFieldAllDay, eventFieldCircle:
-		bindings = append(bindings, helpBinding{"space", "toggle"})
-	case eventFieldNotify:
-		bindings = append(bindings, helpBinding{"←→", "move"}, helpBinding{"space", "toggle"})
+		bindings = append(bindings, resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarEventFormPreviousChoice,
+			tuikeymap.ActionCalendarEventFormNextChoice,
+		)...)
+	case eventFieldAllDay, eventFieldCircle, eventFieldNotify:
+		bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarEventFormToggle)...)
 	case eventFieldMore:
-		bindings = append(bindings, helpBinding{"space", f.moreAction()})
+		toggle := resolvedHelpBindings(keys, tuikeymap.ActionCalendarEventFormToggle)
+		if len(toggle) > 0 {
+			toggle[0].desc = f.moreAction()
+		}
+		bindings = append(bindings, toggle...)
 	case eventFieldNotes:
 		bindings = append(bindings, helpBinding{"enter", "new line"})
 	}
-	return append(bindings, helpBinding{"ctrl+s", "save"}, helpBinding{"esc", "cancel"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarEventFormSave)...)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *eventForm) formTitle() string {

@@ -11,6 +11,7 @@ import (
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type snippetsLoadedMsg struct {
@@ -59,13 +60,14 @@ func (p *snippetPicker) selected() *generated.Snippet {
 	return &p.filtered[p.cursor]
 }
 
-func (p *snippetPicker) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool, *generated.Snippet) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+func (p *snippetPicker) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool, *generated.Snippet) {
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false, nil
-	case tea.KeyEnter:
+	}
+	switch keys.Action(tuikeymap.ContextSnippetPicker, msg.String()) {
+	case tuikeymap.ActionSnippetSelect:
 		return nil, true, p.selected()
-	case tea.KeyUp:
+	case tuikeymap.ActionSnippetPrevious:
 		if p.cursor < 0 && len(p.filtered) > 0 {
 			p.cursor = len(p.filtered) - 1
 		} else if p.cursor > 0 {
@@ -73,7 +75,7 @@ func (p *snippetPicker) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool, *generate
 		}
 		p.ensureVisible()
 		return nil, true, nil
-	case tea.KeyDown:
+	case tuikeymap.ActionSnippetNext:
 		if p.cursor < len(p.filtered)-1 {
 			p.cursor++
 		}
@@ -174,6 +176,12 @@ func (p *snippetPicker) view(s styles, width int) string {
 	return b.String()
 }
 
-func (p *snippetPicker) helpBindings() []helpBinding {
-	return []helpBinding{{"type", "filter"}, {"↑↓", "select"}, {"enter", "insert"}, {"esc", "back"}}
+func (p *snippetPicker) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := []helpBinding{{"type", "filter"}}
+	bindings = append(bindings, resolvedHelpBindings(keys,
+		tuikeymap.ActionSnippetPrevious,
+		tuikeymap.ActionSnippetNext,
+		tuikeymap.ActionSnippetSelect,
+	)...)
+	return append(bindings, helpBinding{"esc", "back"})
 }

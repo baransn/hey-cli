@@ -8,12 +8,14 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 func typeInto(t *testing.T, picker *dateTimePicker, text string) {
 	t.Helper()
 	for _, r := range text {
-		picker.handleKey(tea.KeyPressMsg{Code: r, Text: string(r)})
+		picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 }
 
@@ -63,13 +65,13 @@ func TestDateTimePickerStepsTheDateByADay(t *testing.T) {
 	picker := testPicker()
 	picker.focusFirst()
 
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyUp})
 	if got := picker.date(); got != "2026-08-23" {
 		t.Errorf("after up, date() = %q, want 2026-08-23", got)
 	}
 
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyDown})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyDown})
 	if got := picker.date(); got != "2026-08-21" {
 		t.Errorf("after two downs, date() = %q, want 2026-08-21", got)
 	}
@@ -80,7 +82,7 @@ func TestDateTimePickerStepsTheDateByADay(t *testing.T) {
 	}
 
 	picker.dateInput.SetValue("next tuesday")
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyUp})
 	if got := picker.date(); got != "next tuesday" {
 		t.Errorf("stepping an unreadable date changed it to %q", got)
 	}
@@ -125,7 +127,7 @@ func TestDateTimePickerZoneFilterPicksAMatch(t *testing.T) {
 		t.Fatalf("zoneMatches = %v, want [Europe/Zagreb]", got)
 	}
 
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := picker.zoneName(); got != "Europe/Zagreb" {
 		t.Errorf("zoneName() = %q, want Europe/Zagreb", got)
 	}
@@ -143,8 +145,8 @@ func TestDateTimePickerZoneListStepsAndCancels(t *testing.T) {
 	picker.setZoneName("Europe/Madrid")
 
 	typeInto(t, picker, "europe")
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyDown})
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyDown})
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if got := picker.zoneName(); got != "Europe/Madrid" {
 		t.Errorf("esc changed the zone to %q", got)
@@ -198,7 +200,7 @@ func TestDateTimePickerStepsOffItsOwnEnds(t *testing.T) {
 		t.Error("focusing the date gave no cursor command")
 	}
 
-	if cmd := picker.handleKey(tea.KeyPressMsg{Code: '3', Text: "3"}); cmd == nil {
+	if cmd := picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: '3', Text: "3"}); cmd == nil {
 		t.Error("typing into the date gave no cursor command")
 	}
 
@@ -224,11 +226,11 @@ func TestDateTimePickerHelpFollowsTheField(t *testing.T) {
 	picker.focusField(dateTimeFieldZone)
 	typeInto(t, picker, "eu")
 
-	if got := picker.helpBindings(); len(got) == 0 || got[0].key != "type" {
+	if got := picker.helpBindings(tuikeymap.Defaults()); len(got) == 0 || got[0].key != "type" {
 		t.Errorf("helpBindings() = %v, want the zone list's keys", got)
 	}
-	picker.handleKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if got := picker.helpBindings(); len(got) == 0 || got[0].desc != "choose zone" {
+	picker.handleKey(tuikeymap.Defaults(), tea.KeyPressMsg{Code: tea.KeyEscape})
+	if got := picker.helpBindings(tuikeymap.Defaults()); len(got) == 0 || got[0].desc != "choose zone" {
 		t.Errorf("helpBindings() = %v, want the zone field's keys", got)
 	}
 }

@@ -576,7 +576,7 @@ func TestContactsListNavigationAndRendering(t *testing.T) {
 func TestContactsViewUsesSharedListNavigation(t *testing.T) {
 	view := newContactsView(testVC())
 	view.loaded = true
-	view.list.setSize(80, 8) // four two-line contacts per page
+	view.list.setSize(80, 8) // eight one-line contacts per page
 	contacts := make([]Contact, 12)
 	for i := range contacts {
 		contacts[i] = Contact{ID: int64(i + 1)}
@@ -584,16 +584,16 @@ func TestContactsViewUsesSharedListNavigation(t *testing.T) {
 	view.list.setContacts(contacts)
 
 	view.HandleContentKey(keyPress("pgdown"))
-	if view.list.cursor != 4 {
-		t.Errorf("page down cursor = %d, want 4", view.list.cursor)
+	if view.list.cursor != 8 {
+		t.Errorf("page down cursor = %d, want 8", view.list.cursor)
 	}
 	view.HandleContentKey(keyPress("ctrl+d"))
-	if view.list.cursor != 6 {
-		t.Errorf("half page down cursor = %d, want 6", view.list.cursor)
+	if view.list.cursor != 11 {
+		t.Errorf("half page down cursor = %d, want 11", view.list.cursor)
 	}
 	view.HandleContentKey(keyPress("pgup"))
-	if view.list.cursor != 2 {
-		t.Errorf("page up cursor = %d, want 2", view.list.cursor)
+	if view.list.cursor != 3 {
+		t.Errorf("page up cursor = %d, want 3", view.list.cursor)
 	}
 	view.HandleContentKey(keyPress("g"))
 	if view.list.cursor != 0 {

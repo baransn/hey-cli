@@ -20,6 +20,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/markdown"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type journalRequestKind int
@@ -270,14 +271,18 @@ func (v *journalView) View() string {
 
 	// What just happened is a toast now, so the heading is only ever about what the reader
 	// is looking at.
+	writeHint := ""
+	if key := v.vc.keys.Primary(tuikeymap.ActionJournalAddToday); key != "" {
+		writeHint = " · press " + key + " to write"
+	}
 	var heading string
 	switch {
 	case v.query != "":
 		heading = fmt.Sprintf("Search: %s · %d results", terminal.SanitizeLine(v.query), len(v.list.entries))
 	case len(v.list.entries) == 0 && v.loaded:
-		heading = "No journal entries yet · press a to write about today"
+		heading = "No journal entries yet" + writeHint + " about today"
 	case !v.hasToday():
-		heading = "Today is empty · press a to write"
+		heading = "Today is empty" + writeHint
 	default:
 		heading = "Journal · newest first"
 	}
@@ -289,31 +294,51 @@ func (v *journalView) View() string {
 
 func (v *journalView) HelpBindings() []helpBinding {
 	if v.prompt != nil {
-		label := "search"
-		if v.prompt.kind == journalPromptDate {
-			label = "go"
+		bindings := resolvedHelpBindings(v.vc.keys, tuikeymap.ActionJournalPromptSubmit)
+		if len(bindings) > 0 && v.prompt.kind == journalPromptDate {
+			bindings[0].desc = "go"
 		}
-		return []helpBinding{{"enter", label}, {"esc", "cancel"}}
+		return append(bindings, helpBinding{"esc", "cancel"})
 	}
 	if v.form != nil {
-		return v.form.helpBindings()
+		return v.form.helpBindings(v.vc.keys)
 	}
 	if v.inDetail {
-		bindings := []helpBinding{{"e", "edit"}, {"t", "today"}}
+		actions := []string{tuikeymap.ActionJournalDetailEdit, tuikeymap.ActionJournalDetailToday}
 		if strings.TrimSpace(v.detailContent) != "" {
-			label := "remove"
-			if v.confirmRemove {
-				label = "confirm remove"
+			actions = append(actions, tuikeymap.ActionJournalDetailRemove)
+		}
+		bindings := resolvedHelpBindings(v.vc.keys, actions...)
+		if v.confirmRemove {
+			for i := range bindings {
+				if bindings[i].key == v.vc.keys.Label(tuikeymap.ActionJournalDetailRemove) {
+					bindings[i].desc = "confirm remove"
+				}
 			}
-			bindings = append(bindings, helpBinding{"x", label})
 		}
 		return bindings
 	}
-	bindings := []helpBinding{{"enter", "open"}, {"a", "add today"}, {"/", "search"}, {"g", "go to date"}, {"t", "today"}, {"r", "refresh"}}
-	if v.query != "" {
-		bindings = append(bindings, helpBinding{"c", "clear search"})
+	actions := []string{
+		tuikeymap.ActionJournalLineDown,
+		tuikeymap.ActionJournalLineUp,
+		tuikeymap.ActionJournalOpen,
+		tuikeymap.ActionJournalAddToday,
+		tuikeymap.ActionJournalEdit,
+		tuikeymap.ActionJournalSearch,
+		tuikeymap.ActionJournalGoToDate,
+		tuikeymap.ActionJournalToday,
+		tuikeymap.ActionJournalRefresh,
+		tuikeymap.ActionJournalPageDown,
+		tuikeymap.ActionJournalPageUp,
+		tuikeymap.ActionJournalHalfPageDown,
+		tuikeymap.ActionJournalHalfPageUp,
+		tuikeymap.ActionJournalGotoTop,
+		tuikeymap.ActionJournalGotoBottom,
 	}
-	return bindings
+	if v.query != "" {
+		actions = append(actions, tuikeymap.ActionJournalClearSearch)
+	}
+	return modifiersLast(resolvedHelpBindings(v.vc.keys, actions...))
 }
 
 func (v *journalView) SubnavItems() ([]navItem, int, string, bool) {
@@ -340,7 +365,7 @@ func (v *journalView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			return nil
 		}
-		cmd, action := v.form.handleKey(msg)
+		cmd, action := v.form.handleKey(v.vc.keys, msg)
 		switch action {
 		case journalFormSave:
 			return v.saveJournalEntry(false)
@@ -354,21 +379,20 @@ func (v *journalView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	if msg.String() != "x" {
-		v.confirmRemove = false
-	}
 	if v.inDetail {
-		switch msg.String() {
-		case "e":
+		action := v.vc.keys.Action(tuikeymap.ContextJournalDetail, msg.String())
+		if action != tuikeymap.ActionJournalDetailRemove {
+			v.confirmRemove = false
+		}
+		switch action {
+		case tuikeymap.ActionJournalDetailEdit:
 			return v.startEditor()
-		case "t":
+		case tuikeymap.ActionJournalDetailToday:
 			return v.requestDate(todayJournalDate(), false)
-		case "x":
+		case tuikeymap.ActionJournalDetailRemove:
 			if strings.TrimSpace(v.detailContent) == "" {
 				return nil
 			}
-			// The help bar asks for the second x — "confirm remove" — as the habits
-			// picker does. A toast would be gone before the reader answered.
 			if !v.confirmRemove {
 				v.confirmRemove = true
 				return nil
@@ -380,50 +404,51 @@ func (v *journalView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	action := v.vc.keys.Action(tuikeymap.ContextJournal, msg.String())
+	switch action {
+	case tuikeymap.ActionJournalLineUp:
 		v.list.moveUp()
-	case tea.KeyDown:
+	case tuikeymap.ActionJournalLineDown:
 		v.list.moveDown()
 		return v.loadMoreEntries()
-	case tea.KeyPgDown:
-		for range v.list.visibleCount() {
-			v.list.moveDown()
-		}
+	case tuikeymap.ActionJournalPageDown:
+		v.list.moveBy(v.list.visibleCount())
 		return v.loadMoreEntries()
-	case tea.KeyPgUp:
-		for range v.list.visibleCount() {
-			v.list.moveUp()
-		}
-	case tea.KeyEnter:
+	case tuikeymap.ActionJournalPageUp:
+		v.list.moveBy(-v.list.visibleCount())
+	case tuikeymap.ActionJournalHalfPageDown:
+		v.list.moveBy(max(v.list.visibleCount()/2, 1))
+		return v.loadMoreEntries()
+	case tuikeymap.ActionJournalHalfPageUp:
+		v.list.moveBy(-max(v.list.visibleCount()/2, 1))
+	case tuikeymap.ActionJournalGotoTop:
+		v.list.gotoTop()
+	case tuikeymap.ActionJournalGotoBottom:
+		v.list.gotoBottom()
+		return v.loadMoreEntries()
+	case tuikeymap.ActionJournalOpen:
 		if entry := v.list.selected(); entry != nil {
 			return v.requestDate(entry.Date, false)
 		}
-	default:
-		switch msg.String() {
-		case "j":
-			v.list.moveDown()
-			return v.loadMoreEntries()
-		case "k":
-			v.list.moveUp()
-		case "a", "t":
-			return v.requestDate(todayJournalDate(), msg.String() == "a")
-		case "e":
-			if entry := v.list.selected(); entry != nil {
-				return v.requestDate(entry.Date, true)
-			}
-		case "/":
-			return v.startPrompt(journalPromptSearch, v.query)
-		case "g":
-			return v.startPrompt(journalPromptDate, "")
-		case "c":
-			if v.query != "" {
-				v.query = ""
-				return v.requestFeed("")
-			}
-		case "r":
-			return v.requestFeed(v.query)
+	case tuikeymap.ActionJournalAddToday:
+		return v.requestDate(todayJournalDate(), true)
+	case tuikeymap.ActionJournalToday:
+		return v.requestDate(todayJournalDate(), false)
+	case tuikeymap.ActionJournalEdit:
+		if entry := v.list.selected(); entry != nil {
+			return v.requestDate(entry.Date, true)
 		}
+	case tuikeymap.ActionJournalSearch:
+		return v.startPrompt(journalPromptSearch, v.query)
+	case tuikeymap.ActionJournalGoToDate:
+		return v.startPrompt(journalPromptDate, "")
+	case tuikeymap.ActionJournalClearSearch:
+		if v.query != "" {
+			v.query = ""
+			return v.requestFeed("")
+		}
+	case tuikeymap.ActionJournalRefresh:
+		return v.requestFeed(v.query)
 	}
 	return nil
 }
@@ -433,7 +458,7 @@ func (v *journalView) handlePromptKey(msg tea.KeyPressMsg) tea.Cmd {
 		v.prompt = nil
 		return nil
 	}
-	if msg.Key().Code != tea.KeyEnter {
+	if v.vc.keys.Action(tuikeymap.ContextJournalPrompt, msg.String()) != tuikeymap.ActionJournalPromptSubmit {
 		return v.prompt.update(msg)
 	}
 

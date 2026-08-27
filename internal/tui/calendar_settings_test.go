@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- The form on its own ---
@@ -12,21 +14,21 @@ import (
 func TestCalendarSettingsFormWalksTheWeekDays(t *testing.T) {
 	form := newCalendarSettingsForm(time.Monday, false)
 
-	form.handleKey(keyPress("down"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("down"))
 	if form.weekStart != time.Tuesday {
 		t.Errorf("down from Monday = %v, want Tuesday", form.weekStart)
 	}
-	form.handleKey(keyPress("up"))
-	form.handleKey(keyPress("up"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("up"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("up"))
 	if form.weekStart != time.Sunday {
 		t.Errorf("two up from Tuesday = %v, want Sunday", form.weekStart)
 	}
 	// The week wraps at either end rather than stopping.
-	form.handleKey(keyPress("left"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("left"))
 	if form.weekStart != time.Saturday {
 		t.Errorf("left from Sunday = %v, want Saturday", form.weekStart)
 	}
-	form.handleKey(keyPress("right"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("right"))
 	if form.weekStart != time.Sunday {
 		t.Errorf("right from Saturday = %v, want Sunday", form.weekStart)
 	}
@@ -36,17 +38,17 @@ func TestCalendarSettingsFormTogglesTheClock(t *testing.T) {
 	form := newCalendarSettingsForm(time.Monday, false)
 
 	// Space belongs to the clock field, so it does nothing while the weekday has the focus.
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if form.use24 {
 		t.Error("space on the weekday field should not touch the clock")
 	}
 
-	form.handleKey(keyPress("tab"))
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress("tab"))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if !form.use24 {
 		t.Error("space on the clock field should toggle it on")
 	}
-	form.handleKey(keyPress(" "))
+	form.handleKey(tuikeymap.Defaults(), keyPress(" "))
 	if form.use24 {
 		t.Error("space again should toggle it back off")
 	}
@@ -55,22 +57,22 @@ func TestCalendarSettingsFormTogglesTheClock(t *testing.T) {
 func TestCalendarSettingsFormSubmitsOnlyWhatChanged(t *testing.T) {
 	form := newCalendarSettingsForm(time.Monday, false)
 
-	if form.handleKey(keyPress("ctrl+s")) {
+	if form.handleKey(tuikeymap.Defaults(), keyPress("ctrl+s")) {
 		t.Fatal("an untouched form should not submit")
 	}
 	if form.status != "Nothing changed" || form.saving {
 		t.Errorf("untouched form said %q, saving=%v", form.status, form.saving)
 	}
 
-	form.handleKey(keyPress("down"))
-	if !form.handleKey(keyPress("ctrl+s")) {
+	form.handleKey(tuikeymap.Defaults(), keyPress("down"))
+	if !form.handleKey(tuikeymap.Defaults(), keyPress("ctrl+s")) {
 		t.Fatal("a changed form should submit")
 	}
 	if !form.saving {
 		t.Error("a submitted form should say it is saving")
 	}
 	// A saving form is deaf: nothing may change under a write already on the wire.
-	form.handleKey(keyPress("down"))
+	form.handleKey(tuikeymap.Defaults(), keyPress("down"))
 	if form.weekStart != time.Tuesday {
 		t.Errorf("a saving form moved its week start to %v", form.weekStart)
 	}

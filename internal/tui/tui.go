@@ -721,7 +721,7 @@ func (m model) View() tea.View {
 			b.WriteString("\n" + status)
 		}
 	}
-	helpView := m.help.view()
+	helpView := m.renderedHelpView()
 	helpH := 0
 	if helpView != "" {
 		helpH = strings.Count(helpView, "\n") + 1
@@ -805,7 +805,7 @@ func (m *model) updateHelpBindings() {
 		)
 	} else if m.err != nil {
 		bindings = []helpBinding{
-			{"esc/q", "dismiss"},
+			{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "dismiss"},
 			quitHint,
 		}
 	} else if ic, ok := m.activeView.(inputCapturer); ok && ic.CapturingInput() {
@@ -850,7 +850,9 @@ func (m *model) updateHelpBindings() {
 		}
 	}
 	if m.canToggleHelp() && !m.help.hidden {
-		bindings = append(bindings, helpBinding{"?", "toggle help"})
+		if label := m.vc.keys.Label(tuikeymap.ActionToggleHelp); label != "" {
+			bindings = append(bindings, helpBinding{label, "toggle help"})
+		}
 	}
 	if m.canOpenMailAccountPicker() && !m.mailAccountPicker {
 		if ic, ok := m.activeView.(inputCapturer); !ok || !ic.CapturingInput() {
@@ -869,11 +871,35 @@ func (m *model) updateHelpBindings() {
 	}
 }
 
+func (m model) renderedHelpView() string {
+	view := m.help.view()
+	if view == "" {
+		return ""
+	}
+	reserved := headerHeight + m.statusHeight() + 4 // one content row and the footer's three rows
+	if m.mailWatchNotice() != "" {
+		reserved++
+	}
+	maximum := max(m.height-reserved, 0)
+	lines := strings.Split(view, "\n")
+	if len(lines) > maximum {
+		lines = lines[:maximum]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m model) renderedHelpHeight() int {
+	if view := m.renderedHelpView(); view != "" {
+		return strings.Count(view, "\n") + 1
+	}
+	return 0
+}
+
 // contentHeight gives the active view every row that is not navigation or a
 // visible help footer. The footer carries two clear rows above its divider.
 func (m model) contentHeight() int {
 	footerHeight := 0
-	if helpHeight := m.help.height(); helpHeight > 0 {
+	if helpHeight := m.renderedHelpHeight(); helpHeight > 0 {
 		footerHeight = helpHeight + 3
 	}
 	statusHeight := m.statusHeight()
@@ -987,6 +1013,7 @@ func (m model) sectionJumpLabel() string {
 
 func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	keys := m.vc.keys
 
 	if m.help.notice != "" {
 		m.help.setNotice("")
@@ -1015,14 +1042,14 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// An error box stands over the section until it is dismissed; nothing else should
 	// act on a screen it is covering.
 	if m.err != nil {
-		if msg.Key().Code == tea.KeyEscape || key == "q" {
+		if msg.Key().Code == tea.KeyEscape || keys.Matches(tuikeymap.ActionBack, key) {
 			m.err = nil
 			m.updateHelpBindings()
 		}
 		return m, nil
 	}
 
-	if key == "?" && m.canToggleHelp() {
+	if keys.Matches(tuikeymap.ActionToggleHelp, key) && m.canToggleHelp() {
 		return m.toggleHelp()
 	}
 
@@ -1034,7 +1061,6 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	keys := m.vc.keys
 	if keys.Action(tuikeymap.ContextMailNav, key) == tuikeymap.ActionMailScreener && m.canOpenScreener() {
 		return m.openScreener()
 	}

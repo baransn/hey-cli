@@ -231,7 +231,7 @@ func (f *composeForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, b
 	}
 	if f.snippetPicker != nil {
 		picker := f.snippetPicker
-		cmd, open, snippet := picker.handleKey(msg)
+		cmd, open, snippet := picker.handleKey(view.vc.keys, msg)
 		if !open {
 			f.snippetPicker = nil
 			f.focus = picker.returnFocus
@@ -310,7 +310,7 @@ func (f *composeForm) update(msg tea.Msg) tea.Cmd {
 
 func (f *composeForm) helpBindings(view *mailView) []helpBinding {
 	if f.snippetPicker != nil {
-		return f.snippetPicker.helpBindings()
+		return f.snippetPicker.helpBindings(view.vc.keys)
 	}
 	bindings := resolvedHelpBindings(view.vc.keys,
 		tuikeymap.ActionMailComposeNextField,

@@ -13,6 +13,7 @@ import (
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 const (
@@ -167,27 +168,28 @@ func (f *timeTrackForm) capturesKeys() bool {
 	return picker != nil && picker.capturesKeys()
 }
 
-func (f *timeTrackForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *timeTrackForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
 	if f.capturesKeys() {
-		return f.picker(f.focus).handleKey(msg), false
+		return f.picker(f.focus).handleKey(keys, msg), false
 	}
 
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	action := keys.Action(tuikeymap.ContextCalendarTimeTrackForm, msg.String())
+	switch action {
+	case tuikeymap.ActionCalendarTimeTrackPreviousField:
 		return f.step(-1), false
-	case msg.Key().Code == tea.KeyTab, msg.Key().Code == tea.KeyEnter:
+	case tuikeymap.ActionCalendarTimeTrackNextField:
 		return f.step(1), false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionCalendarTimeTrackSave:
 		return nil, f.submit()
 	}
 
 	if picker := f.picker(f.focus); picker != nil {
-		return picker.handleKey(msg), false
+		return picker.handleKey(keys, msg), false
 	}
-	if f.focus == trackFieldCategory && f.chooseOffered(msg) {
+	if f.focus == trackFieldCategory && f.chooseOffered(action) {
 		return nil, false
 	}
 	return f.update(msg), false
@@ -215,14 +217,14 @@ func (f *timeTrackForm) submit() bool {
 
 // chooseOffered puts one of the page's categories in the field. It answers false for every
 // other key, which is how typing a name of one's own goes on working.
-func (f *timeTrackForm) chooseOffered(msg tea.KeyPressMsg) bool {
+func (f *timeTrackForm) chooseOffered(action string) bool {
 	if len(f.offered) == 0 {
 		return false
 	}
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	switch action {
+	case tuikeymap.ActionCalendarTimeTrackPreviousChoice:
 		f.offer = (f.offer + len(f.offered) - 1) % len(f.offered)
-	case tea.KeyDown:
+	case tuikeymap.ActionCalendarTimeTrackNextChoice:
 		f.offer = (f.offer + 1) % len(f.offered)
 	default:
 		return false
@@ -292,19 +294,26 @@ func (f *timeTrackForm) payload() (generated.UpdateTimeTrackPayload, bool) {
 	return payload, changed
 }
 
-func (f *timeTrackForm) helpBindings() []helpBinding {
+func (f *timeTrackForm) helpBindings(keys tuikeymap.Map) []helpBinding {
 	if picker := f.picker(f.focus); picker != nil && picker.capturesKeys() {
-		return picker.helpBindings()
+		return picker.helpBindings(keys)
 	}
 
-	bindings := []helpBinding{{"tab", "next field"}}
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarTimeTrackNextField,
+		tuikeymap.ActionCalendarTimeTrackPreviousField,
+	)
 	if picker := f.picker(f.focus); picker != nil {
-		bindings = append(bindings, picker.helpBindings()...)
+		bindings = append(bindings, picker.helpBindings(keys)...)
 	}
 	if f.focus == trackFieldCategory && len(f.offered) > 0 {
-		bindings = append(bindings, helpBinding{"↑↓", "a category"})
+		bindings = append(bindings, resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarTimeTrackPreviousChoice,
+			tuikeymap.ActionCalendarTimeTrackNextChoice,
+		)...)
 	}
-	return append(bindings, helpBinding{"ctrl+s", "save"}, helpBinding{"esc", "cancel"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarTimeTrackSave)...)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *timeTrackForm) title() string { return "Edit tracked time" }

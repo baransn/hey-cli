@@ -3,10 +3,10 @@ package tui
 import (
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // calendarPicker switches calendars on and off, opened over the day with g. It is a menu
@@ -37,8 +37,8 @@ func (p *calendarPicker) setCalendars(calendars []Calendar, selected map[int64]b
 	p.cursor = min(p.cursor, max(len(calendars)-1, 0))
 }
 
-func (p *calendarPicker) moveCursor(msg tea.KeyPressMsg) {
-	p.cursor = stepListCursor(p.cursor, len(p.calendars), msg)
+func (p *calendarPicker) moveCursor(delta int) {
+	p.cursor = stepListCursor(p.cursor, len(p.calendars), delta)
 }
 
 // highlighted is the calendar under the cursor, and false when the list is empty.
@@ -124,6 +124,12 @@ func calendarMarkerStyle(calendarColor string) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(colorBright).Bold(true)
 }
 
-func (p *calendarPicker) helpBindings() []helpBinding {
-	return []helpBinding{{"↑↓", "choose"}, {"space", "show or hide"}, {"esc", "close"}}
+func (p *calendarPicker) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarPickerPrevious,
+		tuikeymap.ActionCalendarPickerNext,
+		tuikeymap.ActionCalendarPickerToggle,
+		tuikeymap.ActionCalendarPickerClose,
+	)
+	return append(bindings, helpBinding{"esc", "close"})
 }

@@ -226,7 +226,7 @@ func TestQuestionMarkTogglesHelpAndResizesContent(t *testing.T) {
 	if !m.help.hidden || m.help.view() != "" {
 		t.Error("question mark should hide shortcut help")
 	}
-	if want := m.height - headerHeight; m.vc.height != want {
+	if want := m.height - headerHeight - m.statusHeight(); m.vc.height != want {
 		t.Errorf("content height after hiding help = %d, want %d", m.vc.height, want)
 	}
 	lines := strings.Split(strings.TrimRight(stripANSI(m.View().Content), "\n"), "\n")
@@ -388,14 +388,14 @@ func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 
 func assertModelLayoutHeight(t *testing.T, m model) {
 	t.Helper()
-	wantContentHeight := max(m.height-headerHeight-m.help.height()-m.statusHeight()-3, 1)
+	wantContentHeight := max(m.height-headerHeight-m.renderedHelpHeight()-m.statusHeight()-3, 1)
 	if m.vc.height != wantContentHeight {
-		t.Errorf("content height = %d, want %d for status height %d and help height %d", m.vc.height, wantContentHeight, m.statusHeight(), m.help.height())
+		t.Errorf("content height = %d, want %d for status height %d and help height %d", m.vc.height, wantContentHeight, m.statusHeight(), m.renderedHelpHeight())
 	}
 	if m.mailView.topicViewport.Height() != wantContentHeight {
 		t.Errorf("reader viewport height = %d, want %d", m.mailView.topicViewport.Height(), wantContentHeight)
 	}
-	allocatedHeight := headerHeight + m.vc.height + m.statusHeight() + m.help.height() + 3
+	allocatedHeight := headerHeight + m.vc.height + m.statusHeight() + m.renderedHelpHeight() + 3
 	if allocatedHeight != m.height {
 		t.Errorf("allocated layout height = %d, want terminal height %d", allocatedHeight, m.height)
 	}
@@ -770,10 +770,10 @@ func TestMovePickerOwnsNavigationKeys(t *testing.T) {
 	m := modelWithBoxes()
 	m.focus = rowContent
 
-	updated, _ := m.Update(keyPress("v"))
+	updated, _ := m.Update(keyPress("m"))
 	m = updated.(model)
 	if moveModal(m.mailView) == nil || !m.mailView.CapturingInput() {
-		t.Fatal("v should open the move picker")
+		t.Fatal("m should open the move picker")
 	}
 
 	updated, _ = m.Update(keyPress("tab"))

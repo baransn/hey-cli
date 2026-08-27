@@ -134,18 +134,7 @@ func modalListWindow(count, cursor, visible int) (start, end int) {
 	return start, min(start+visible, count)
 }
 
-// stepListCursor moves a modal's cursor within a list of count items, and is why a
-// picker does not carry its own arrow-key ladder.
-func stepListCursor(cursor, count int, msg tea.KeyPressMsg) int {
-	switch msg.Key().Code {
-	case tea.KeyUp:
-		if cursor > 0 {
-			return cursor - 1
-		}
-	case tea.KeyDown:
-		if cursor < count-1 {
-			return cursor + 1
-		}
-	}
-	return cursor
+// stepListCursor moves a modal's cursor within a list of count items.
+func stepListCursor(cursor, count, delta int) int {
+	return max(0, min(cursor+delta, count-1))
 }

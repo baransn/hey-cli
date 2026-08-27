@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/viewport"
@@ -869,78 +870,93 @@ func (v *calendarView) todosFooterHeight() int {
 
 func (v *calendarView) HelpBindings() []helpBinding {
 	if v.settings != nil {
-		return v.settings.helpBindings()
+		return v.settings.helpBindings(v.vc.keys)
 	}
 	if v.trackedTimeForm != nil {
-		return v.trackedTimeForm.helpBindings()
+		return v.trackedTimeForm.helpBindings(v.vc.keys)
 	}
 	if v.trackedTime != nil {
-		return v.trackedTime.helpBindings()
+		return v.trackedTime.helpBindings(v.vc.keys)
 	}
 	if v.timeTrackCategories != nil {
-		return v.timeTrackCategories.helpBindings()
+		return v.timeTrackCategories.helpBindings(v.vc.keys)
 	}
 	if v.timeTrack != nil {
-		return v.timeTrack.helpBindings(v.ongoing != nil)
+		return v.timeTrack.helpBindings(v.vc.keys, v.ongoing != nil)
 	}
 	if v.habitForm != nil {
 		return v.habitForm.helpBindings(v.vc.keys)
 	}
 	if v.eventForm != nil {
-		return v.eventForm.helpBindings()
+		return v.eventForm.helpBindings(v.vc.keys)
 	}
 	if v.habitPicker != nil {
-		return v.habitPicker.helpBindings()
+		return v.habitPicker.helpBindings(v.vc.keys)
 	}
 	if v.todoPicker != nil {
-		return v.todoPicker.helpBindings()
+		return v.todoPicker.helpBindings(v.vc.keys)
 	}
 	if v.calendarPicker != nil {
-		return v.calendarPicker.helpBindings()
+		return v.calendarPicker.helpBindings(v.vc.keys)
 	}
-	// Every span says which keys move it on the line that names it, where they belong to
-	// the date they act on, so the help bar carries none of that.
 	var bindings []helpBinding
-
-	// What the arrows do is the one thing that differs between the spans, so each says its own
-	// — and the year says it twice, since the arrows change hands when the reader steps into a
-	// cell. a stands wherever an event can be filed; e and x wait for one to be picked out.
+	appendNavigation := func(label, description string) {
+		if label = strings.TrimSpace(label); label != "" {
+			bindings = append(bindings, helpBinding{label, description})
+		}
+	}
+	horizontal := helpKeyRowLabel(v.vc.keys.Label(tuikeymap.ActionCalendarLeft)) + " " + helpKeyRowLabel(v.vc.keys.Label(tuikeymap.ActionCalendarRight))
+	vertical := helpKeyRowLabel(v.vc.keys.Label(tuikeymap.ActionCalendarLineUp)) + " " + helpKeyRowLabel(v.vc.keys.Label(tuikeymap.ActionCalendarLineDown))
 	switch v.viewMode {
 	case viewDay:
-		bindings = append(bindings, helpBinding{"←→", "event"})
+		appendNavigation(horizontal, "event")
 		if _, allDay := v.selectableGroups(); len(allDay) > 0 {
-			bindings = append(bindings, helpBinding{"↑↓", "all day"})
+			appendNavigation(vertical, "all day")
 		}
 	case viewWeek:
-		bindings = append(bindings, helpBinding{"←→", "day"}, helpBinding{"↑↓", "event"})
+		appendNavigation(horizontal, "day")
+		appendNavigation(vertical, "event")
 	case viewYear:
 		if v.inYearCell {
-			bindings = append(bindings, helpBinding{"↑↓", "event"}, helpBinding{"esc", "leave the day"})
+			appendNavigation(vertical, "event")
+			bindings = append(bindings, helpBinding{"esc", "leave the day"})
 		} else {
-			bindings = append(bindings, helpBinding{"←→↑↓", "day"}, helpBinding{"enter", "open the day"})
+			appendNavigation(horizontal+" "+vertical, "day")
+			bindings = append(bindings, resolvedHelpBindings(v.vc.keys, tuikeymap.ActionCalendarOpenYearDay)...)
 		}
 	}
 
-	bindings = append(bindings, helpBinding{"a", "new event"})
-	if event, ok := v.selectedRecording(); ok {
-		label := "delete"
-		if v.confirmDelete == event.key() {
-			label = "press x again to delete"
-		}
-		bindings = append(bindings, helpBinding{"e", "edit"}, helpBinding{"x", label})
+	actions := []string{
+		tuikeymap.ActionCalendarEventAdd,
+		tuikeymap.ActionCalendarNextView,
+		tuikeymap.ActionCalendarTodos,
+		tuikeymap.ActionCalendarTimeTracking,
+		tuikeymap.ActionCalendarSettings,
+		tuikeymap.ActionCalendarPageDown,
+		tuikeymap.ActionCalendarPageUp,
+		tuikeymap.ActionCalendarHalfPageDown,
+		tuikeymap.ActionCalendarHalfPageUp,
+		tuikeymap.ActionCalendarGotoTop,
+		tuikeymap.ActionCalendarGotoBottom,
 	}
-
-	// The spans are not in here: the row above the grid shows each one's number in the
-	// tab itself, the way the box row does. Which calendar is being read is only in the
-	// menu, so the key that opens it has to be said.
+	if _, ok := v.selectedRecording(); ok {
+		actions = append(actions, tuikeymap.ActionCalendarEventEdit, tuikeymap.ActionCalendarEventDelete)
+	}
 	if len(v.listedCalendars()) > 0 {
-		bindings = append(bindings, helpBinding{"g", "calendars"})
+		actions = append(actions, tuikeymap.ActionCalendarCalendars)
 	}
-	bindings = append(bindings, helpBinding{"l", "time tracking"})
 	if v.showsHabits() {
-		bindings = append(bindings, helpBinding{"b", "habits"})
+		actions = append(actions, tuikeymap.ActionCalendarHabits)
 	}
-	return append(bindings, helpBinding{",", "settings"})
+	bindings = append(bindings, resolvedHelpBindings(v.vc.keys, actions...)...)
+	if event, ok := v.selectedRecording(); ok && v.confirmDelete == event.key() {
+		for i := range bindings {
+			if bindings[i].key == v.vc.keys.Label(tuikeymap.ActionCalendarEventDelete) {
+				bindings[i].desc = "press again to delete"
+			}
+		}
+	}
+	return modifiersLast(bindings)
 }
 
 // showsHabits reports whether the day has habits to manage: the hint on the section
@@ -1005,7 +1021,7 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.settings = nil
 			return nil
 		}
-		if v.settings.handleKey(msg) {
+		if v.settings.handleKey(v.vc.keys, msg) {
 			return v.saveSettings()
 		}
 		return nil
@@ -1029,7 +1045,7 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.eventForm = nil
 			return nil
 		}
-		cmd, submit := v.eventForm.handleKey(msg)
+		cmd, submit := v.eventForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveEvent()
 		}
@@ -1051,65 +1067,72 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.handleCalendarPickerKey(msg)
 	}
 
-	// x asks twice, so any other key is the reader changing their mind.
-	if msg.String() != "x" {
+	action := v.vc.keys.Action(tuikeymap.ContextCalendar, msg.String())
+	if action != tuikeymap.ActionCalendarEventDelete {
 		v.confirmDelete = ""
 	}
 
-	switch msg.String() {
-	// a, e and x on an event, as they are on a habit in its own modal.
-	case "a":
+	switch action {
+	case tuikeymap.ActionCalendarEventAdd:
 		return v.startEventForm(eventFormCreate, Recording{})
-	case "e":
+	case tuikeymap.ActionCalendarEventEdit:
 		if event, ok := v.selectedRecording(); ok {
 			return v.startEventForm(eventFormEdit, event)
 		}
-		return nil
-	case "x":
+	case tuikeymap.ActionCalendarEventDelete:
 		return v.removeSelectedEvent()
-	// b for habits, as in HEY's own calendar.
-	case "b":
+	case tuikeymap.ActionCalendarHabits:
 		v.habitPicker = newHabitPicker(v.manageableHabits(), v.viewMode != viewYear)
-		return nil
-	// s for the to-dos, which HEY files under "Sometime this week".
-	case "s":
+	case tuikeymap.ActionCalendarTodos:
 		v.todoPicker = newTodoPicker(v.todos)
 		v.todoPicker.resize(v.vc.width)
-		return nil
-	// g for the calendars, since shift+C is the jump to this section and never reaches
-	// here — the model reads the section shortcuts before a view sees a key.
-	case "g":
+	case tuikeymap.ActionCalendarCalendars:
 		if listed := v.listedCalendars(); len(listed) > 0 {
 			v.calendarPicker = newCalendarPicker(listed, v.selected)
 		}
-		return nil
-	// l for time tracking — the log of it, the categories and the stopwatch all live there.
-	case "l":
+	case tuikeymap.ActionCalendarTimeTracking:
 		v.timeTrack = newTimeTrackMenu()
 		return v.requestOngoingTrack()
-	// , for the calendar's settings, the conventional preferences key.
-	case ",":
+	case tuikeymap.ActionCalendarTimeCategories:
+		v.timeTrackCategories = newTimeTrackCategoryManager()
+		return v.requestTimeTrackCategories()
+	case tuikeymap.ActionCalendarSettings:
 		v.settings = newCalendarSettingsForm(v.firstWeekDay, v.use24Hour)
 		v.settings.resize(v.vc.width, v.vc.height)
-		return nil
-	// The span is picked by number, as a box is in the mail list, and the row above the
-	// grid shows which one is on.
-	case "1":
+	case tuikeymap.ActionCalendarDayView:
 		return v.setViewMode(viewDay)
-	case "2":
+	case tuikeymap.ActionCalendarWeekView:
 		return v.setViewMode(viewWeek)
-	case "3":
+	case tuikeymap.ActionCalendarYearView:
 		return v.setViewMode(viewYear)
-	case "p":
+	case tuikeymap.ActionCalendarNextView:
+		next := v.viewMode + 1
+		if next > viewYear {
+			next = viewDay
+		}
+		return v.setViewMode(next)
+	case tuikeymap.ActionCalendarPreviousSpan:
 		return v.step(-1)
-	case "n":
+	case tuikeymap.ActionCalendarNextSpan:
 		return v.step(1)
-	case "t":
+	case tuikeymap.ActionCalendarToday:
 		return v.today()
-	}
-
-	if cmd, handled := v.handleArrowKey(msg); handled {
-		return cmd
+	case tuikeymap.ActionCalendarPageDown:
+		v.contentVP.PageDown()
+	case tuikeymap.ActionCalendarPageUp:
+		v.contentVP.PageUp()
+	case tuikeymap.ActionCalendarHalfPageDown:
+		v.contentVP.HalfPageDown()
+	case tuikeymap.ActionCalendarHalfPageUp:
+		v.contentVP.HalfPageUp()
+	case tuikeymap.ActionCalendarGotoTop:
+		v.contentVP.GotoTop()
+	case tuikeymap.ActionCalendarGotoBottom:
+		v.contentVP.GotoBottom()
+	default:
+		if cmd, handled := v.handleArrowAction(action); handled {
+			return cmd
+		}
 	}
 	return nil
 }
@@ -1127,49 +1150,47 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 // the arrows move between cells, enter steps into one, and only then do ↑ and ↓ belong to that
 // day's events. esc steps back out. Without the two stages ↑ and ↓ would have to be both a
 // week's worth of movement and an event's, and a year of cells has no way to show which.
-func (v *calendarView) handleArrowKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	key := msg.String()
-
+func (v *calendarView) handleArrowAction(action string) (tea.Cmd, bool) {
 	switch v.viewMode {
 	case viewDay:
-		switch key {
-		case "left":
+		switch action {
+		case tuikeymap.ActionCalendarLeft:
 			return v.moveAlongTheDay(-1), true
-		case "right":
+		case tuikeymap.ActionCalendarRight:
 			return v.moveAlongTheDay(1), true
-		case "up":
+		case tuikeymap.ActionCalendarLineUp:
 			return v.crossTheDay(-1), true
-		case "down":
+		case tuikeymap.ActionCalendarLineDown:
 			return v.crossTheDay(1), true
 		}
 	case viewWeek:
-		switch key {
-		case "left":
+		switch action {
+		case tuikeymap.ActionCalendarLeft:
 			return v.moveCursorDay(-1), true
-		case "right":
+		case tuikeymap.ActionCalendarRight:
 			return v.moveCursorDay(1), true
-		case "up":
+		case tuikeymap.ActionCalendarLineUp:
 			return v.moveSelection(-1), true
-		case "down":
+		case tuikeymap.ActionCalendarLineDown:
 			return v.moveSelection(1), true
 		}
 	case viewYear:
-		switch key {
-		case "left":
+		switch action {
+		case tuikeymap.ActionCalendarLeft:
 			return v.moveCursorDay(-1), true
-		case "right":
+		case tuikeymap.ActionCalendarRight:
 			return v.moveCursorDay(1), true
-		case "up":
+		case tuikeymap.ActionCalendarLineUp:
 			if v.inYearCell {
 				return v.moveSelection(-1), true
 			}
 			return v.moveCursorDay(-7), true
-		case "down":
+		case tuikeymap.ActionCalendarLineDown:
 			if v.inYearCell {
 				return v.moveSelection(1), true
 			}
 			return v.moveCursorDay(7), true
-		case "enter":
+		case tuikeymap.ActionCalendarOpenYearDay:
 			v.enterYearCell()
 			return nil, true
 		}
@@ -1283,19 +1304,24 @@ func (v *calendarView) CancelPendingDetail() bool {
 func (v *calendarView) handleCalendarPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	picker := v.calendarPicker
 
-	switch msg.String() {
-	case "esc", "q":
+	if msg.Key().Code == tea.KeyEscape {
 		v.calendarPicker = nil
 		return nil
-	case "enter", " ", "space":
+	}
+	switch v.vc.keys.Action(tuikeymap.ContextCalendarPicker, msg.String()) {
+	case tuikeymap.ActionCalendarPickerClose:
+		v.calendarPicker = nil
+	case tuikeymap.ActionCalendarPickerToggle:
 		calendar, ok := picker.highlighted()
 		if !ok || v.togglePending() {
 			return nil
 		}
 		return v.toggleCalendar(calendar)
+	case tuikeymap.ActionCalendarPickerPrevious:
+		picker.moveCursor(-1)
+	case tuikeymap.ActionCalendarPickerNext:
+		picker.moveCursor(1)
 	}
-
-	picker.moveCursor(msg)
 	return nil
 }
 
@@ -1304,58 +1330,62 @@ func (v *calendarView) handleCalendarPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 func (v *calendarView) handleTodoPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	picker := v.todoPicker
 
-	if picker.editing() {
-		switch msg.Key().Code {
-		case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
+		if picker.editing() {
 			picker.stopEditing()
-			return nil
-		case tea.KeyEnter:
-			if picker.mode == todoRenaming {
-				todo, title, ok := picker.renamed()
-				picker.stopEditing()
-				if !ok {
-					return nil
-				}
-				return v.renameTodo(todo, title)
-			}
-			title, ok := picker.title()
+		} else {
+			v.todoPicker = nil
+		}
+		return nil
+	}
+	action := v.vc.keys.Action(tuikeymap.ContextCalendarTodoPicker, msg.String())
+	if picker.editing() {
+		if action != tuikeymap.ActionCalendarTodoToggle {
+			return picker.update(msg)
+		}
+		if picker.mode == todoRenaming {
+			todo, title, ok := picker.renamed()
+			picker.stopEditing()
 			if !ok {
 				return nil
 			}
-			picker.stopEditing()
-			return v.addTodo(title)
-		default:
-			return picker.update(msg)
+			return v.renameTodo(todo, title)
 		}
+		title, ok := picker.title()
+		if !ok {
+			return nil
+		}
+		picker.stopEditing()
+		return v.addTodo(title)
 	}
 
-	switch msg.String() {
-	case "esc", "q":
+	switch action {
+	case tuikeymap.ActionCalendarTodoClose:
 		v.todoPicker = nil
-		return nil
-	case "a":
+	case tuikeymap.ActionCalendarTodoAdd:
 		return picker.startAdding()
-	case "e":
+	case tuikeymap.ActionCalendarTodoEdit:
 		return picker.startRenaming()
-	case "enter":
+	case tuikeymap.ActionCalendarTodoToggle:
 		if todo := picker.selected(); todo != nil {
 			return v.toggleTodo(*todo)
 		}
-		return nil
-	case "x":
+	case tuikeymap.ActionCalendarTodoDelete:
 		todo := picker.selected()
 		if todo == nil {
 			return nil
 		}
 		if picker.confirmed != todo.ID {
 			picker.confirmed = todo.ID
-			picker.status = "Press x again to delete " + terminal.SanitizeLine(todo.Title)
+			picker.status = "Press " + v.vc.keys.Primary(tuikeymap.ActionCalendarTodoDelete) + " again to delete " + terminal.SanitizeLine(todo.Title)
 			return nil
 		}
 		return v.deleteTodo(*todo)
+	case tuikeymap.ActionCalendarTodoPrevious:
+		picker.moveCursor(-1)
+	case tuikeymap.ActionCalendarTodoNext:
+		picker.moveCursor(1)
 	}
-
-	picker.moveCursor(msg)
 	picker.status = ""
 	return nil
 }
@@ -1363,17 +1393,20 @@ func (v *calendarView) handleTodoPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 func (v *calendarView) handleHabitPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	picker := v.habitPicker
 
-	switch msg.String() {
-	case "esc", "q":
+	if msg.Key().Code == tea.KeyEscape {
 		v.habitPicker = nil
 		return nil
-	case "a":
+	}
+	switch v.vc.keys.Action(tuikeymap.ContextCalendarHabitPicker, msg.String()) {
+	case tuikeymap.ActionCalendarHabitClose:
+		v.habitPicker = nil
+	case tuikeymap.ActionCalendarHabitCreate:
 		if !v.viewingPersonalCalendar() {
 			picker.status = "Habits can only be created from the personal calendar"
 			return nil
 		}
 		return v.startHabitForm(habitFormCreate, Recording{})
-	case "enter":
+	case tuikeymap.ActionCalendarHabitToggle:
 		if !picker.completable {
 			picker.status = "Keeping a habit is done from the day or the week"
 			return nil
@@ -1381,26 +1414,26 @@ func (v *calendarView) handleHabitPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		if habit := picker.selected(); habit != nil {
 			return v.toggleHabitCompletion(*habit)
 		}
-		return nil
-	case "e":
+	case tuikeymap.ActionCalendarHabitEditItem:
 		if habit := picker.selected(); habit != nil {
 			return v.startHabitForm(habitFormEdit, *habit)
 		}
-		return nil
-	case "x":
+	case tuikeymap.ActionCalendarHabitDeleteItem:
 		habit := picker.selected()
 		if habit == nil {
 			return nil
 		}
 		if picker.confirmed != habit.ID {
 			picker.confirmed = habit.ID
-			picker.status = fmt.Sprintf("Press x again to permanently delete %s and its history", terminal.SanitizeLine(habit.Title))
+			picker.status = fmt.Sprintf("Press %s again to permanently delete %s and its history", v.vc.keys.Primary(tuikeymap.ActionCalendarHabitDeleteItem), terminal.SanitizeLine(habit.Title))
 			return nil
 		}
 		return v.deleteHabit(*habit)
+	case tuikeymap.ActionCalendarHabitPrevItem:
+		picker.moveCursor(-1)
+	case tuikeymap.ActionCalendarHabitNextItem:
+		picker.moveCursor(1)
 	}
-
-	picker.moveCursor(msg)
 	picker.status = ""
 	return nil
 }
@@ -1411,11 +1444,14 @@ func (v *calendarView) handleHabitPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 func (v *calendarView) handleTimeTrackKey(msg tea.KeyPressMsg) tea.Cmd {
 	menu := v.timeTrack
 
-	switch msg.String() {
-	case "esc", "q":
+	if msg.Key().Code == tea.KeyEscape {
 		v.timeTrack = nil
 		return nil
-	case "enter", " ", "space":
+	}
+	switch v.vc.keys.Action(tuikeymap.ContextCalendarTimeMenu, msg.String()) {
+	case tuikeymap.ActionCalendarTimeMenuClose:
+		v.timeTrack = nil
+	case tuikeymap.ActionCalendarTimeMenuOpen:
 		if v.requests.loading && v.requests.kind == calendarRequestTimeTrack {
 			return nil
 		}
@@ -1428,10 +1464,11 @@ func (v *calendarView) handleTimeTrackKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.timeTrackCategories = newTimeTrackCategoryManager()
 			return v.requestTimeTrackCategories()
 		}
-		return nil
+	case tuikeymap.ActionCalendarTimeMenuPrevious:
+		menu.moveCursor(-1)
+	case tuikeymap.ActionCalendarTimeMenuNext:
+		menu.moveCursor(1)
 	}
-
-	menu.moveCursor(msg)
 	return nil
 }
 
@@ -1448,7 +1485,7 @@ func (v *calendarView) handleTrackedTimeKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.trackedTimeForm = nil
 			return nil
 		}
-		cmd, submit := form.handleKey(msg)
+		cmd, submit := form.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveTrackedTime()
 		}
@@ -1458,31 +1495,35 @@ func (v *calendarView) handleTrackedTimeKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.requests.loading && v.requests.kind == calendarRequestTimeTrack {
 		return nil
 	}
-	// x asks twice, so any other key is the reader changing their mind.
-	if msg.String() != "x" {
-		screen.confirmingDelete = false
-	}
-
-	switch msg.String() {
-	case "esc", "q":
+	if msg.Key().Code == tea.KeyEscape {
 		v.trackedTime = nil
 		v.requests.cancel()
 		return nil
-	case "up":
+	}
+	action := v.vc.keys.Action(tuikeymap.ContextCalendarTrackedTime, msg.String())
+	if action != tuikeymap.ActionCalendarTrackedDelete {
+		screen.confirmingDelete = false
+	}
+	switch action {
+	case tuikeymap.ActionCalendarTrackedClose:
+		v.trackedTime = nil
+		v.requests.cancel()
+	case tuikeymap.ActionCalendarTrackedPrevious:
 		screen.moveCursor(-1)
 		return v.loadMoreTrackedTime()
-	case "down":
+	case tuikeymap.ActionCalendarTrackedNext:
 		screen.moveCursor(1)
 		return v.loadMoreTrackedTime()
-	case "e":
+	case tuikeymap.ActionCalendarTrackedEdit:
 		return v.startTrackedTimeEdit()
-	case "x":
+	case tuikeymap.ActionCalendarTrackedDelete:
 		return v.deleteHighlightedTrack()
+	default:
+		var cmd tea.Cmd
+		screen.contentVP, cmd = screen.contentVP.Update(msg)
+		return tea.Batch(cmd, v.loadMoreTrackedTime())
 	}
-
-	var cmd tea.Cmd
-	screen.contentVP, cmd = screen.contentVP.Update(msg)
-	return tea.Batch(cmd, v.loadMoreTrackedTime())
+	return nil
 }
 
 func (v *calendarView) startTrackedTimeEdit() tea.Cmd {
@@ -1552,14 +1593,14 @@ func (v *calendarView) handleTimeTrackCategoryKey(msg tea.KeyPressMsg) tea.Cmd {
 		v.timeTrackCategories = nil
 		return nil
 	}
-	// a, e and x, as they are on a habit and a to-do in their own modals. n and p belong to
-	// the calendar underneath, which steps a day at a time.
-	switch msg.String() {
-	case "a":
+	switch v.vc.keys.Action(tuikeymap.ContextTimeCategories, msg.String()) {
+	case tuikeymap.ActionTimeCategoriesClose:
+		v.timeTrackCategories = nil
+	case tuikeymap.ActionTimeCategoriesCreate:
 		return manager.startCreate()
-	case "e":
+	case tuikeymap.ActionTimeCategoriesRename:
 		return manager.startRename()
-	case "x":
+	case tuikeymap.ActionTimeCategoriesDelete:
 		selected := manager.selected()
 		if selected == nil {
 			manager.status = "Choose a category to delete"
@@ -1572,10 +1613,12 @@ func (v *calendarView) handleTimeTrackCategoryKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		manager.confirmingDelete = false
 		return v.deleteTimeTrackCategory(selected.Id, selected.Title)
-	default:
-		manager.moveCursor(msg)
-		return nil
+	case tuikeymap.ActionTimeCategoriesPrevious:
+		manager.moveCursor(-1)
+	case tuikeymap.ActionTimeCategoriesNext:
+		manager.moveCursor(1)
 	}
+	return nil
 }
 
 // The calendar has no thread to be in: a recording is read where it sits in the grid.
@@ -1752,11 +1795,15 @@ func (v *calendarView) showingToday() bool {
 // than in the help bar: they belong to the date they act on. t is only mentioned once it
 // would take the reader somewhere.
 func (v *calendarView) stepHint() string {
-	hint := "p/n " + v.viewMode.unit()
+	previous := v.vc.keys.Primary(tuikeymap.ActionCalendarPreviousSpan)
+	next := v.vc.keys.Primary(tuikeymap.ActionCalendarNextSpan)
+	hint := strings.Trim(strings.Join([]string{previous, next}, "/"), "/") + " " + v.viewMode.unit()
 	if !v.showingToday() {
-		hint += " · t today"
+		if today := v.vc.keys.Primary(tuikeymap.ActionCalendarToday); today != "" {
+			hint += " · " + today + " today"
+		}
 	}
-	return hint
+	return strings.TrimSpace(hint)
 }
 
 // step moves the view by its own unit — a day, a week or a year — since p and n mean

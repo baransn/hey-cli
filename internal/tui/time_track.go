@@ -13,6 +13,7 @@ import (
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- The track that is running ---
@@ -92,8 +93,8 @@ func (m *timeTrackMenu) highlighted() timeTrackAction {
 	return timeTrackActions[min(max(m.cursor, 0), len(timeTrackActions)-1)]
 }
 
-func (m *timeTrackMenu) moveCursor(msg tea.KeyPressMsg) {
-	m.cursor = stepListCursor(m.cursor, len(timeTrackActions), msg)
+func (m *timeTrackMenu) moveCursor(delta int) {
+	m.cursor = stepListCursor(m.cursor, len(timeTrackActions), delta)
 }
 
 func (m *timeTrackMenu) notice(text string) {
@@ -163,12 +164,19 @@ func (m *timeTrackMenu) trackingLine(track *OngoingTrack, known bool, contentWid
 		Render(truncateToWidth(line, contentWidth))
 }
 
-func (m *timeTrackMenu) helpBindings(running bool) []helpBinding {
-	return []helpBinding{
-		{"↑↓", "choose"},
-		{"enter", strings.ToLower(timeTrackActionLabel(m.highlighted(), running))},
-		{"esc", "close"},
+func (m *timeTrackMenu) helpBindings(keys tuikeymap.Map, running bool) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarTimeMenuPrevious,
+		tuikeymap.ActionCalendarTimeMenuNext,
+		tuikeymap.ActionCalendarTimeMenuOpen,
+		tuikeymap.ActionCalendarTimeMenuClose,
+	)
+	for i := range bindings {
+		if bindings[i].key == keys.Label(tuikeymap.ActionCalendarTimeMenuOpen) {
+			bindings[i].desc = strings.ToLower(timeTrackActionLabel(m.highlighted(), running))
+		}
 	}
+	return append(bindings, helpBinding{"esc", "close"})
 }
 
 // --- Tracked time ---
@@ -407,15 +415,26 @@ func trackNoun(count int) string {
 	return "tracks"
 }
 
-func (s *trackedTimeScreen) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"↑↓", "choose"}}
+func (s *trackedTimeScreen) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarTrackedPrevious,
+		tuikeymap.ActionCalendarTrackedNext,
+	)
 	if s.selected() != nil {
-		label := "delete"
+		itemBindings := resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarTrackedEdit,
+			tuikeymap.ActionCalendarTrackedDelete,
+		)
 		if s.confirmingDelete {
-			label = "confirm delete"
+			for i := range itemBindings {
+				if itemBindings[i].key == keys.Label(tuikeymap.ActionCalendarTrackedDelete) {
+					itemBindings[i].desc = "confirm delete"
+				}
+			}
 		}
-		bindings = append(bindings, helpBinding{"e", "edit"}, helpBinding{"x", label})
+		bindings = append(bindings, itemBindings...)
 	}
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarTrackedClose)...)
 	return append(bindings, helpBinding{"esc", "back"})
 }
 
@@ -517,8 +536,8 @@ func (m *timeTrackCategoryManager) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (m *timeTrackCategoryManager) moveCursor(msg tea.KeyPressMsg) {
-	m.cursor = stepListCursor(m.cursor, len(m.categories), msg)
+func (m *timeTrackCategoryManager) moveCursor(delta int) {
+	m.cursor = stepListCursor(m.cursor, len(m.categories), delta)
 	m.confirmingDelete = false
 }
 
@@ -569,15 +588,24 @@ func (m *timeTrackCategoryManager) draw(base string, width, height int) string {
 	return overlayModal(base, modalFrame("Time track categories", body, width), width, height)
 }
 
-func (m *timeTrackCategoryManager) helpBindings() []helpBinding {
+func (m *timeTrackCategoryManager) helpBindings(keys tuikeymap.Map) []helpBinding {
 	if m.mode != timeTrackCategoryBrowse {
-		return []helpBinding{{"enter", "save"}, {"esc", "cancel"}}
+		return append(resolvedHelpBindings(keys, tuikeymap.ActionTimeCategoryFormSave), helpBinding{"esc", "cancel"})
 	}
-	return []helpBinding{
-		{"↑↓", "choose"},
-		{"a", "new category"},
-		{"e", "rename"},
-		{"x", "delete"},
-		{"esc", "back"},
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionTimeCategoriesPrevious,
+		tuikeymap.ActionTimeCategoriesNext,
+		tuikeymap.ActionTimeCategoriesCreate,
+		tuikeymap.ActionTimeCategoriesRename,
+		tuikeymap.ActionTimeCategoriesDelete,
+		tuikeymap.ActionTimeCategoriesClose,
+	)
+	if m.confirmingDelete {
+		for i := range bindings {
+			if bindings[i].key == keys.Label(tuikeymap.ActionTimeCategoriesDelete) {
+				bindings[i].desc = "confirm delete"
+			}
+		}
 	}
+	return append(bindings, helpBinding{"esc", "back"})
 }

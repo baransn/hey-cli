@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,7 +113,9 @@ func TestScreenerRemapDrivesDecisionAndHelp(t *testing.T) {
 	if cmd := v.HandleContentKey(keyPress("z")); cmd == nil || v.mutations != 1 {
 		t.Error("the remapped screen-in key did not start a decision")
 	}
-	if !hasHelpBinding(v.HelpBindings(), "z") {
+	if !slices.ContainsFunc(v.HelpBindings(), func(binding helpBinding) bool {
+		return strings.Contains(stripANSI(binding.key), "z")
+	}) {
 		t.Errorf("screener help omitted the remapped alias: %v", v.HelpBindings())
 	}
 }
@@ -133,6 +136,43 @@ func TestCalendarRemapRetiresOldShortcut(t *testing.T) {
 	}
 	if !hasHelpBinding(v.HelpBindings(), "z") {
 		t.Errorf("calendar help omitted the remapped alias: %v", v.HelpBindings())
+	}
+}
+
+func TestJournalListRemapDrivesNavigationAndHelp(t *testing.T) {
+	v := loadedJournalView(journalEntries(2))
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionJournalLineDown: {"z"},
+	})
+
+	v.HandleContentKey(keyPress("j"))
+	if v.list.cursor != 0 {
+		t.Error("the retired journal next key still moved the cursor")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if v.list.cursor != 1 {
+		t.Errorf("remapped journal next cursor = %d, want 1", v.list.cursor)
+	}
+	if !hasHelpBinding(v.HelpBindings(), "z") {
+		t.Errorf("journal help omitted the remapped alias: %v", v.HelpBindings())
+	}
+}
+
+func TestHelpToggleRemapRetiresQuestionMark(t *testing.T) {
+	m := modelWithBoxes()
+	m.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionToggleHelp: {"z"},
+	})
+
+	updated, _ := m.Update(keyPress("?"))
+	m = updated.(model)
+	if m.help.hidden {
+		t.Error("the retired help key still hid help")
+	}
+	updated, _ = m.Update(keyPress("z"))
+	m = updated.(model)
+	if !m.help.hidden {
+		t.Error("the remapped help key did not hide help")
 	}
 }
 
@@ -432,12 +472,12 @@ func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
 func TestReaderHelpShowsEveryConfiguredAlias(t *testing.T) {
 	v := newMailView(testVC())
 	v.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionMailReaderMarkUnseen: {"U", "9"},
+		tuikeymap.ActionMailReaderMarkUnseen: {"U", "0"},
 	})
 	v.inThread = true
 
 	bindings := v.HelpBindings()
-	if !hasHelpBinding(bindings, "U/9") {
+	if !hasHelpBinding(bindings, "U/0") {
 		t.Errorf("help should show every configured alias: %v", bindings)
 	}
 }
@@ -445,7 +485,7 @@ func TestReaderHelpShowsEveryConfiguredAlias(t *testing.T) {
 func TestSectionAndBoxHeadersShowPrimaryAliasOnly(t *testing.T) {
 	m := testModel()
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionSectionMail: {"M", "9"},
+		tuikeymap.ActionSectionMail: {"M", "0"},
 	})
 	items := sectionNavItems(m.vc.keys)
 	if items[0].shortcut != "M" {
@@ -453,7 +493,7 @@ func TestSectionAndBoxHeadersShowPrimaryAliasOnly(t *testing.T) {
 	}
 
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionMailBoxImbox: {"1", "9"},
+		tuikeymap.ActionMailBoxImbox: {"1", "0"},
 	})
 	boxes := []mail.Source{{Kind: mail.KindBox, ID: 1, BoxKind: hey.BoxKindImbox, Name: "Imbox"}}
 	boxItems := boxNavItems(boxes, m.vc.keys)
@@ -515,13 +555,13 @@ func TestFocusKeysRouteThroughTheRegistry(t *testing.T) {
 	m := modelWithBoxes()
 	m.focus = rowSection
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionFocusNext: {"home"},
+		tuikeymap.ActionFocusNext: {"insert"},
 	})
 
-	updated, _ := m.Update(keyPress("home"))
+	updated, _ := m.Update(keyPress("insert"))
 	m = updated.(model)
 	if m.focus != rowSubnav {
-		t.Errorf("remapped focus_next home left focus at %d, want rowSubnav", m.focus)
+		t.Errorf("remapped focus_next insert left focus at %d, want rowSubnav", m.focus)
 	}
 	// The retired default tab no longer moves focus.
 	updated, _ = m.Update(keyPress("tab"))
@@ -556,14 +596,14 @@ func TestFormStillReceivesPrintableKeysAfterRemap(t *testing.T) {
 func TestAccountSwitchPreservesConfiguredMap(t *testing.T) {
 	m := newModel()
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionSectionMail: {"9"},
+		tuikeymap.ActionSectionMail: {"0"},
 	})
 	client := hey.NewClient(&hey.Config{BaseURL: "http://localhost:1234"}, &hey.StaticTokenProvider{Token: "x"})
 
 	updated, initCmd := m.applyMailAccount(mailAccountChoice{id: 2, label: "Work"}, client)
 	m = updated.(model)
-	if got := m.vc.keys.Action(tuikeymap.ContextGlobal, "9"); got != tuikeymap.ActionSectionMail {
-		t.Fatalf("account switch dropped the keymap: 9 resolves to %q", got)
+	if got := m.vc.keys.Action(tuikeymap.ContextGlobal, "0"); got != tuikeymap.ActionSectionMail {
+		t.Fatalf("account switch dropped the keymap: 0 resolves to %q", got)
 	}
 	if initCmd == nil {
 		t.Error("account switch did not restart the active view")
@@ -573,14 +613,14 @@ func TestAccountSwitchPreservesConfiguredMap(t *testing.T) {
 func TestMailNavRemapChangesBoxShortcuts(t *testing.T) {
 	m := modelWithBoxes()
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionMailBoxFeed: {"i"},
+		tuikeymap.ActionMailBoxFeed: {"8"},
 	})
 
 	m.mailView.inThread = true
-	updated, _ := m.Update(keyPress("i"))
+	updated, _ := m.Update(keyPress("8"))
 	m = updated.(model)
 	if m.activeView.InThread() {
-		t.Error("the remapped feed key i did not switch boxes")
+		t.Error("the remapped feed key 8 did not switch boxes")
 	}
 
 	m.mailView.inThread = true
@@ -636,7 +676,7 @@ func TestMailReaderNavigationUsesRemappedActions(t *testing.T) {
 	v := newMailView(testVC())
 	v.vc.keys = remappedKeys(t, map[string][]string{
 		tuikeymap.ActionMailReaderGotoBottom: {"end"},
-		tuikeymap.ActionMailReaderSearch:     {"?"},
+		tuikeymap.ActionMailReaderSearch:     {"insert"},
 	})
 	v.inThread = true
 	v.topicViewport.SetContent(strings.Repeat("line\n", 200))
@@ -654,7 +694,7 @@ func TestMailReaderNavigationUsesRemappedActions(t *testing.T) {
 	if v.CapturingInput() {
 		t.Error("retired / binding still opened reader search")
 	}
-	v.HandleContentKey(keyPress("?"))
+	v.HandleContentKey(keyPress("insert"))
 	if !v.CapturingInput() {
 		t.Error("remapped ? binding did not open reader search")
 	}

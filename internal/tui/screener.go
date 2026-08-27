@@ -444,10 +444,6 @@ func (v *screenerView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.confirmingClear {
 		return v.handleClearConfirmationKey(msg)
 	}
-	if msg.String() == "F" {
-		v.emphaticNo = !v.emphaticNo
-		return nil
-	}
 	if msg.Key().Code == tea.KeyEscape {
 		return v.close()
 	}
@@ -456,6 +452,8 @@ func (v *screenerView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	visible := v.visibleRows()
 	action := v.vc.keys.Action(tuikeymap.ContextScreenerList, msg.String())
 	switch action {
+	case tuikeymap.ActionScreenerToggleWording:
+		v.emphaticNo = !v.emphaticNo
 	case tuikeymap.ActionScreenerClose:
 		return v.close()
 	case tuikeymap.ActionScreenerSwitchTab:

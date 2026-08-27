@@ -911,6 +911,8 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.postingList.removeIDs(msg.postingIDs)
 		case postingActionSeen:
 			v.postingList.markSeenIDs(msg.postingIDs)
+		case postingActionUnseen:
+			v.postingList.markUnseenIDs(msg.postingIDs)
 		case postingActionIgnore:
 			v.postingList.setMutedIDs(msg.postingIDs, true)
 		case postingActionStopIgnoring:
@@ -1313,6 +1315,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		ignoreAction = tuikeymap.ActionMailListUnignore
 	}
 	actions := []string{
+		tuikeymap.ActionMailListOpen,
 		tuikeymap.ActionMailListSelect,
 		tuikeymap.ActionMailListBulkReply,
 		tuikeymap.ActionMailListReply,
@@ -1347,6 +1350,9 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailScreener,
 			tuikeymap.ActionMailListCompose,
 		}, actions...)
+	}
+	if !v.seenActive && v.imboxSource() != nil {
+		actions = append(actions, tuikeymap.ActionMailPreviouslySeen)
 	}
 	if !v.seenActive && v.postingList.cover != coverNone {
 		actions = append(actions, tuikeymap.ActionMailListPeekCover)
@@ -2605,7 +2611,7 @@ func (v *mailView) fetchTopicImages(ctx context.Context, topicID int64, entries 
 		return nil
 	}
 	return func() tea.Msg {
-		var imageURLs []string
+		imageURLs := make([]string, 0, len(entries))
 		for _, entry := range entries {
 			imageURLs = append(imageURLs, extractImageURLs(entry.BodyHTML)...)
 		}
@@ -2784,30 +2790,6 @@ func (v *mailView) currentAttachmentAction(topicID int64, attachmentID string) b
 		}
 	}
 	return false
-}
-
-// jumpEntry scrolls the thread to the next or previous message header.
-func (v *mailView) jumpEntry(delta int) {
-	if len(v.entryOffsets) == 0 {
-		return
-	}
-	current := v.topicViewport.YOffset()
-	if delta > 0 {
-		for _, offset := range v.entryOffsets {
-			if offset > current {
-				v.topicViewport.SetYOffset(offset)
-				return
-			}
-		}
-		return
-	}
-	for i := len(v.entryOffsets) - 1; i >= 0; i-- {
-		if v.entryOffsets[i] < current {
-			v.topicViewport.SetYOffset(v.entryOffsets[i])
-			return
-		}
-	}
-	v.topicViewport.GotoTop()
 }
 
 func (v *mailView) rebuildTopicContent() {

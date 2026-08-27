@@ -16,6 +16,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type timeTrackRequest struct {
@@ -547,7 +549,7 @@ func TestTrackedTimeEditFormSendsOnlyWhatChanged(t *testing.T) {
 	}
 
 	// Nothing touched is nothing to send: a save that says nothing is still a request.
-	if _, submit := form.handleKey(keyPress("ctrl+s")); submit {
+	if _, submit := form.handleKey(tuikeymap.Defaults(), keyPress("ctrl+s")); submit {
 		t.Error("an untouched form should not save")
 	}
 	if form.status != "Nothing changed" || form.isError {
@@ -555,7 +557,7 @@ func TestTrackedTimeEditFormSendsOnlyWhatChanged(t *testing.T) {
 	}
 
 	form.focus = trackFieldCategory
-	form.chooseOffered(keyPress("down"))
+	form.chooseOffered(tuikeymap.ActionCalendarTimeTrackNextChoice)
 	if form.category.Value() != "Planning" {
 		t.Errorf("the arrows should offer the page's categories: %q", form.category.Value())
 	}
@@ -618,7 +620,7 @@ func TestTrackedTimeFormRefusesToEmptyNotes(t *testing.T) {
 		nil)
 
 	form.notes.SetValue("")
-	if _, submit := form.handleKey(keyPress("ctrl+s")); submit {
+	if _, submit := form.handleKey(tuikeymap.Defaults(), keyPress("ctrl+s")); submit {
 		t.Error("emptied notes should not be saved")
 	}
 	if !strings.Contains(form.status, "not emptied") || !form.isError {
@@ -725,20 +727,20 @@ func TestCalendarTimeTrackCategoriesBlockKeysWhileLoading(t *testing.T) {
 	openTimeTrackMenu(t, view)
 	load := openTimeTrackCategories(t, view)
 
-	view.HandleContentKey(keyPress("a"))
+	view.HandleContentKey(keyPress("n"))
 	view.HandleContentKey(keyPress("esc"))
 	if view.timeTrackCategories == nil || view.timeTrackCategories.mode != timeTrackCategoryBrowse {
 		t.Fatal("the categories should ignore actions until their initial load finishes")
 	}
 	_, _ = view.Update(load())
 
-	view.HandleContentKey(keyPress("a"))
+	view.HandleContentKey(keyPress("n"))
 	view.timeTrackCategories.input.SetValue("Research")
 	create := view.HandleContentKey(keyPress("enter"))
 	if create == nil || !view.requests.loading {
 		t.Fatal("saving a category should enter a loading state")
 	}
-	view.HandleContentKey(keyPress("a"))
+	view.HandleContentKey(keyPress("n"))
 	view.HandleContentKey(keyPress("esc"))
 	view.HandleContentKey(keyPress("x"))
 	if view.timeTrackCategories == nil || view.timeTrackCategories.mode != timeTrackCategoryBrowse || view.timeTrackCategories.confirmingDelete {
@@ -752,9 +754,9 @@ func TestCalendarTimeTrackCategoryMutations(t *testing.T) {
 	openTimeTrackMenu(t, view)
 	_, _ = view.Update(openTimeTrackCategories(t, view)())
 
-	view.HandleContentKey(keyPress("a"))
+	view.HandleContentKey(keyPress("n"))
 	if view.timeTrackCategories.mode != timeTrackCategoryCreate {
-		t.Fatal("a should open category creation")
+		t.Fatal("n should open category creation")
 	}
 	view.timeTrackCategories.input.SetValue("Research")
 	create := view.HandleContentKey(keyPress("enter"))
@@ -763,14 +765,14 @@ func TestCalendarTimeTrackCategoryMutations(t *testing.T) {
 	}
 	finishTimeTrackCategoryMutation(t, view, create)
 
-	view.HandleContentKey(keyPress("e"))
+	view.HandleContentKey(keyPress("r"))
 	if view.timeTrackCategories.mode != timeTrackCategoryRename {
-		t.Fatal("e should open category rename")
+		t.Fatal("r should open category rename")
 	}
 	if cmd := view.HandleContentKey(keyPress("enter")); cmd != nil || view.timeTrackCategories.mode != timeTrackCategoryBrowse {
 		t.Fatal("an unedited rename should send nothing")
 	}
-	view.HandleContentKey(keyPress("e"))
+	view.HandleContentKey(keyPress("r"))
 	view.timeTrackCategories.input.SetValue("Customer work")
 	rename := view.HandleContentKey(keyPress("enter"))
 	if rename == nil {

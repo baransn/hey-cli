@@ -2395,7 +2395,7 @@ func TestCalendarViewHelpBindingsShowsViewToggle(t *testing.T) {
 	// habits modal. Creating, editing and deleting a habit are the modal's own keys; the keys
 	// that move the day are on the day's own line; and each span's number is in its own tab.
 	bindings := v.HelpBindings()
-	for _, want := range []string{"←→", "a", "g", "l", "b"} {
+	for _, want := range []string{"←/h →", "a", "g", "l", "b"} {
 		found := false
 		for _, binding := range bindings {
 			found = found || binding.key == want
@@ -2429,7 +2429,7 @@ func TestCalendarViewHelpBindingsShowsViewToggle(t *testing.T) {
 	onEvents.HandleContentKey(keyPress("x"))
 	asked := false
 	for _, binding := range onEvents.HelpBindings() {
-		asked = asked || binding.desc == "press x again to delete"
+		asked = asked || binding.desc == "press again to delete"
 	}
 	if !asked {
 		t.Errorf("x did not ask twice: %+v", onEvents.HelpBindings())
@@ -2449,7 +2449,7 @@ func TestCalendarViewHelpBindingsShowsViewToggle(t *testing.T) {
 	v.viewMode = viewDay
 
 	v.HandleContentKey(keyPress("b"))
-	for _, want := range []string{"↑↓", "a", "e", "x", "esc"} {
+	for _, want := range []string{"up/k", "down/j", "a", "e", "x", "esc"} {
 		found := false
 		for _, binding := range v.HelpBindings() {
 			found = found || binding.key == want

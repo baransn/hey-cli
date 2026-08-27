@@ -22,6 +22,7 @@ func TestApplicationKeysUseTheRegistry(t *testing.T) {
 		"bulk_reply.go":   true,
 		"compose.go":      true,
 		"contact_form.go": true,
+		"event_form.go":   true,
 	}
 	files := token.NewFileSet()
 	for _, entry := range entries {

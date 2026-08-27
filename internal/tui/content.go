@@ -611,6 +611,27 @@ func (c *contentList) setMutedIDs(ids []int64, muted bool) {
 		}
 	}
 }
+
+func (c *contentList) markUnseenIDs(ids []int64) {
+	changed := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		changed[id] = struct{}{}
+	}
+	anchor := c.mutationAnchor(changed)
+	for rawIndex := range c.postings {
+		if _, ok := changed[c.postings[rawIndex].ID]; !ok {
+			continue
+		}
+		c.postings[rawIndex].Seen = false
+		c.postings[rawIndex].BubbledUp = false
+	}
+	if !c.hideSeenState {
+		c.postings = partitionSections(c.postings)
+	}
+	c.restoreMutationAnchor(anchor)
+	c.dropCoveredSelection()
+}
+
 func (c *contentList) markSeenIDs(ids []int64) {
 	marked := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {

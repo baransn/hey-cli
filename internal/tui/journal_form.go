@@ -6,6 +6,8 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type journalFormAction int
@@ -63,13 +65,13 @@ func (f *journalForm) canClose() bool {
 	return false
 }
 
-func (f *journalForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, journalFormAction) {
+func (f *journalForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, journalFormAction) {
 	if f.saving {
 		return nil, journalFormNone
 	}
 
-	switch msg.String() {
-	case "ctrl+s":
+	switch keys.Action(tuikeymap.ContextJournalForm, msg.String()) {
+	case tuikeymap.ActionJournalFormSave:
 		f.confirmDiscard = false
 		f.confirmRemove = false
 		if f.content() == "" {
@@ -85,7 +87,7 @@ func (f *journalForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, journalFormAction
 		f.status = "Saving…"
 		f.isError = false
 		return nil, journalFormSave
-	case "ctrl+d":
+	case tuikeymap.ActionJournalFormRemove:
 		f.confirmDiscard = false
 		if strings.TrimSpace(f.initial) == "" {
 			f.status = "There is no saved entry to remove"
@@ -115,14 +117,15 @@ func (f *journalForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *journalForm) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"ctrl+s", "save"}, {"esc", "cancel"}}
+func (f *journalForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys, tuikeymap.ActionJournalFormSave)
+	bindings = append(bindings, helpBinding{"esc", "cancel"})
 	if strings.TrimSpace(f.initial) != "" {
-		label := "remove"
-		if f.confirmRemove {
-			label = "confirm remove"
+		remove := resolvedHelpBindings(keys, tuikeymap.ActionJournalFormRemove)
+		if len(remove) > 0 && f.confirmRemove {
+			remove[0].desc = "confirm remove"
 		}
-		bindings = append(bindings, helpBinding{"ctrl+d", label})
+		bindings = append(bindings, remove...)
 	}
 	return bindings
 }

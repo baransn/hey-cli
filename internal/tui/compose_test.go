@@ -386,7 +386,7 @@ func TestForwardCompletionIsSaidFromInsideAThread(t *testing.T) {
 }
 
 func TestForwardKeysInThreadLoadContext(t *testing.T) {
-	for _, key := range []string{"f", "F"} {
+	for _, key := range []string{"f"} {
 		v := mailWithPostings()
 		v.inThread = true
 		v.topicID = 123
@@ -398,7 +398,7 @@ func TestForwardKeysInThreadLoadContext(t *testing.T) {
 }
 
 func TestReplyKeysInThreadLoadContext(t *testing.T) {
-	for _, key := range []string{"r", "R"} {
+	for _, key := range []string{"r"} {
 		v := mailWithPostings()
 		v.inThread = true
 		v.topicID = 123
