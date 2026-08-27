@@ -18,6 +18,7 @@ mutations. The JSON shape is:
 {
   "tui": {
     "keybindings": {
+      "mail.reader.set_aside": ["a"],
       "mail.reader.mark_unseen": ["U"],
       "mail.reader.half_page_up": ["u", "ctrl+u"],
       "mail.list.reply_later": ["R"],
@@ -89,6 +90,8 @@ The message reader follows less-like defaults:
 - `g` and `G`: top and bottom
 - `/`, then `n`/`N`: search within the loaded thread
 - `h`/`left` and `l`/`right`: horizontal movement when needed
+- `a`, `p`, and `u`: move the open thread to Set Aside, move it to Paper Trail, or return
+  it to the Imbox as unseen
 
 Mail, Contacts, and Screener lists use Mutt/Vim-like navigation where meaningful:
 

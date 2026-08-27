@@ -107,9 +107,10 @@ CLI seam and `viewContext.messageReader`/`mailView.readMessage` is the TUI seam.
 all-accounts path resolves the topic's account before looking up any body; there is no
 shared `all` account namespace.
 
-The defaults are a 30-day TTL and 256 MiB maximum. `message_cache.ttl` and
-`message_cache.max_size` are global-only; `0` maximum disables reads and writes but does
-not delete existing files. Entries are actual serialized bytes, expired entries leave
+The defaults are a 30-day TTL, 256 MiB maximum and `message_cache.prefetch: visible`.
+All three settings are global-only. `prefetch: off` disables background warming but keeps
+on-demand caching; `0` maximum disables reads and writes entirely without deleting existing
+files. Entries are actual serialized bytes, expired entries leave
 first, then least lifetime remaining, with filename as the deterministic tie-breaker.
 A single over-limit entry is returned from the SDK but not cached. Cache reads/writes are
 atomic and cross-process locked, directory scans and entry decodes are bounded, files are
@@ -123,6 +124,23 @@ users to the explicit clear command. Cached HTML is still untrusted and must pas
 `htmlutil.ToMarkdown`, `mail.NewEntry` and the existing terminal-safety boundaries — never
 cache rendered Markdown or terminal output instead. Use fake clocks and temporary roots
 in tests; do not sleep to test TTL.
+
+Visible-row warming is in `internal/tui/mail_prefetch.go`. It debounces for 250 ms,
+prioritizes the cursor and then rendered rows, and admits batches of three topics with two
+topic/four message requests in flight, ten entries per topic, 200 session misses and
+64 MiB of newly retained content. It uses `contentList.renderedPostings`, so limits,
+scrolling and the Imbox cover define eligibility. It pauses behind readers, forms, account
+pickers, other sections and The Screener; every batch has its own cancelable generation,
+and failures are silent with a five-minute fingerprint cooldown. Do not turn it into
+mailbox sync: it never marks seen or fetches image/attachment bytes.
+
+A 64-topic session LRU keeps the topic plus already safety-converted entries so a completed
+warm thread opens synchronously without showing the foreground loading screen. Inline
+images still load afterward. Its fingerprint is account + topic + posting updated-at +
+visible-entry count; changed live rows therefore miss old state. This hot representation
+is bounded and process-local; `messagecache.Reader` remains the only durable body cache.
+Foreground opens cancel speculative work, and a live foreground waiter retries once if it
+had joined a single-flight fetch whose speculative owner was canceled.
 
 ### HTML content
 
@@ -478,6 +496,21 @@ All four sections wait on a `requestLane` — the journal's is one kind deep, si
 question is which day is selected — so "is this answer still the one the reader asked for"
 has one answer in the TUI rather than one per section.
 
+Local list mutations have a different stability rule from live refresh. A seen, remove,
+folder or collection action may reorder or hide the cursor row, so `contentMutationAnchor`
+in `content.go` chooses the following unaffected row (then the preceding one), records its
+rendered screen row, and restores both identity and geometry after rebuilding the
+projection. Do not go back to preserving the changed posting ID: that is what scrolled
+bulk `e` to Previously Seen. Opening a thread separately records `threadReturnPlace`, so
+Escape, unseen, Set Aside and Paper Trail return beside where the thread was opened;
+filtered Imbox filing mutates the already-loaded projection instead of discarding its
+deeper pages.
+
+A list/reader transition also changes viewport and footer geometry. `model` deliberately
+batches `tea.ClearScreen` when `mailView.inThread` flips in either direction; without that
+clean alt-screen frame, blank cells in some terminals retain the old subject, list rows or
+help bar and make the next view look duplicated. Preserve both the enter and exit paths.
+
 ### A mail source reads its own page
 
 `internal/mail` is where a box, a label and a collection stop being three endpoints and
@@ -618,13 +651,18 @@ starts at and `itemCount` is what the reader can still reach, so the cursor cann
 under the art and a bulk action cannot aim at threads the reader thinks are put away.
 `settleCover` is what keeps that true as the list changes underneath: opening a thread
 turns it seen, which slides it under the cover, and a live re-read can do the same to a
-selection. `listHeight` holds back the divider and `coverMinRows` at the bottom so the
-cover can never be scrolled past, and `coverView` then gives the art every row the threads
-above it did not use. A list too short for even the floor keeps the divider and skips the
-art — the hint is worth more than a smear.
+selection. `coverRows` derives one geometry from the whole reachable unseen projection,
+and `coverView` pads the posting area to that fixed boundary, so section headers scrolling
+on and off cannot resize and repaint the art. A list too short for even the floor keeps the
+divider and skips the art — the hint is worth more than a smear.
 
-`x` lifts the cover (`coverPeeked`) and puts it back; the divider carries the hint and the
-hidden count, where the web app puts its buttons. Setting a cover closes it, so a box
+A covered Imbox reads ahead at most ten pages on entry to find the first Previously Seen
+row; while it does, a provisional lid says it is finding the fold. This deliberate bounded
+exception to scroll-driven pagination is what makes the cover visible without first
+scrolling the Imbox to its end. `v` lifts the cover (`coverPeeked`) and moves the cursor to
+the first Previously Seen row, rather than replacing the pinned art with more unseen rows
+from above the fold; pressing it again puts the lid back. The divider carries the hint and
+the hidden count, where the web app puts its buttons. Setting a cover closes it, so a box
 arrives covered rather than however the last one was left. Only the Imbox is coverable —
 that is haystack's rule (`Box::Imbox#coverable?`), and it is the same box that gets the
 seen sections at all. `mail.Source.Coverable()` is where that is decided, off the kind HEY

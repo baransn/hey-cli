@@ -268,10 +268,12 @@ thread; `r` replies, `f` forwards, `m` moves, `y` manages labels, `Y` manages co
 stops ignoring. Select threads with Space and press `b` (or Ctrl+B) to preview every
 bulk-reply recipient before writing and sending one reply to all selected threads. A
 delayed bulk reply can be recalled with `U` while HEY's undo window remains open. Search
-results retain the matching-message summary and grow like every other list. While writing
-a new message, reply, or forward, press Ctrl+T to open the searchable Snippets picker.
-HEY never chooses a default: Enter inserts the selected snippet at the body cursor, Escape
-returns without changing the draft, and the picker can be reopened to insert another.
+results retain the matching-message summary and grow like every other list. Inside the
+reader, `a` moves the open thread to Set Aside, `p` moves it to Paper Trail, and `u` returns
+it to the Imbox as unseen. While writing a new message, reply, or forward, press Ctrl+T to
+open the searchable Snippets picker. HEY never chooses a default: Enter inserts the
+selected snippet at the body cursor, Escape returns without changing the draft, and the
+picker can be reopened to insert another.
 
 The mail list follows the server. HEY tells the TUI when a box changed over the same
 Action Cable connection `hey watch` uses, and the box on screen is read again a moment
@@ -327,6 +329,7 @@ in the global `~/.config/hey-cli/config.json` (never a repository's `.hey/config
 {
   "tui": {
     "keybindings": {
+      "mail.reader.set_aside": ["a"],
       "mail.reader.mark_unseen": ["U"],
       "mail.reader.half_page_up": ["u", "ctrl+u"],
       "mail.list.reply_later": ["R"],
@@ -356,14 +359,15 @@ the key is the server, linked account, and message ID, never the box, posting, l
 collection, or search that found it. Cached HTML still passes through the usual
 HTML-to-Markdown and terminal-safety boundaries when displayed.
 
-The default TTL is 30 days and the default maximum is 256 MiB. Both settings are
-global-only:
+The default TTL is 30 days, the default maximum is 256 MiB, and the TUI warms messages
+for its rendered mail rows after a short debounce. All three settings are global-only:
 
 ```json
 {
   "message_cache": {
     "ttl": "30d",
-    "max_size": "256MiB"
+    "max_size": "256MiB",
+    "prefetch": "visible"
   }
 }
 ```
@@ -371,7 +375,10 @@ global-only:
 TTL accepts Go durations such as `720h` plus a day suffix such as `30d`, up to one year.
 Maximum size accepts whole IEC units (`B`, `KiB`, `MiB`, or `GiB`) up to 4 GiB. `0`
 disables cache reads and writes without deleting existing entries; use `hey cache clear`
-to remove them. Expired entries leave first, then the entries with the least lifetime
+to remove them. Set `message_cache.prefetch` to `off` to disable only background warming;
+on-demand CLI and TUI reads remain cached. Visible prefetch is bounded, skips covered and
+offscreen rows, and never marks mail seen or downloads images or attachments. Expired
+entries leave first, then the entries with the least lifetime
 remaining. A message too large for the configured maximum is returned normally without
 being cached, and cache corruption or write failure falls back to HEY rather than losing
 the mail read.
@@ -380,6 +387,7 @@ the mail read.
 hey cache status --json
 hey config set message_cache.ttl 14d
 hey config set message_cache.max_size 128MiB
+hey config set message_cache.prefetch off     # keep on-demand caching
 hey threads 12345 --json --stats   # meta.stats.message_cache reports this process
 hey cache clear --json
 ```

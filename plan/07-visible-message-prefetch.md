@@ -16,6 +16,31 @@ waiting for the same reads in the foreground.
 
 This is bounded speculative work, not mailbox synchronization and not offline mail.
 
+## Completion and handoff
+
+**Phase 7 is complete, manually accepted, and committed.** The operator exercised cold and
+warm list reads, immediate prefetched thread opening, navigation cancellation, status
+feedback, covered Imbox behavior, local-limit filing, unread returns and bulk seen
+anchoring.
+
+Implementation commits:
+
+```text
+ce078e3 Prefetch visible TUI messages
+90cce47 Stabilize TUI mail transitions and mutations
+```
+
+The follow-up commit includes the reproduction-led hardening found during acceptance:
+fully hydrated warm threads open without the foreground loading screen; inline images load
+after the body; active prefetch alone appears in the status bar; the covered Imbox finds
+its fold with bounded read-ahead, keeps stable art geometry and peeks at Previously Seen;
+reader/list transitions clear stale terminal cells; `a` sets an open thread aside; and
+thread returns plus local mutations preserve an adjacent rendered-row anchor. Filtered
+Paper Trail filing updates the loaded Imbox locally instead of replacing it with one page.
+
+`make check`, `make race-test`, `make build`, targeted smoke-test compilation and manual
+acceptance pass. `.pi/` remains unrelated and untracked.
+
 ## Product decisions
 
 ### Policy
@@ -75,10 +100,11 @@ not make a multi-message thread ready to open.
 
 ## In-memory warm topics
 
-Keep a bounded session-only map of prefetched `generated.Topic` values. This is not a
-second body cache: it holds only the first-page entry summaries the foreground already
-needs. A foreground open may consume a matching warm topic and then read its bodies
-through `messagecache.Reader`, yielding cache hits.
+Keep a bounded session-only hot map of prefetched `generated.Topic` values and their
+already safety-converted `mail.Entry` values. `messagecache.Reader` remains the only
+durable body cache; the hot representation exists so a completed thread can render
+synchronously rather than showing a loading frame while reading its cached bodies back
+from disk. Inline images are deliberately absent and load after the body is visible.
 
 Add account ID and updated-at to `mail.Posting`. A warm-topic fingerprint includes:
 
@@ -102,8 +128,8 @@ Background work must always yield to foreground interaction.
 - Admit at most three new topics in one batch.
 - Run at most two topic requests and four message requests concurrently.
 - Admit at most ten entries per topic.
-- Across one account/view generation, attempt at most 200 background message misses and
-  retain at most 64 MiB of fetched message content. Cache hits do not spend the request
+- Across one account/view generation, attempt at most 100 topics and 200 background
+  message misses, and retain at most 64 MiB of fetched message content. Cache hits do not spend the request
   budget. The response transport's existing 16 MiB cap remains the per-request ceiling.
 - Do not retry a failed background operation beyond the SDK's own retry policy. Give a
   failed fingerprint a five-minute cooldown; a changed posting may try immediately.
@@ -143,8 +169,9 @@ Keep model mutation on the update loop:
 - errors stay silent because this is optional optimization, not a failed user request.
 
 Use a small source interface around topic and message reads so unit tests do not require a
-real HEY server. Do not show the foreground spinner, notices, or loading labels for
-prefetch.
+real HEY server. Do not show the foreground spinner or failure notices for prefetch. The
+mail-list status may say `prefetching…` only while a batch is active, never for the debounce
+or an already-warm target check.
 
 The top-level model must tell `mailView` whether Mail is actually visible. Keeping a
 section alive for state preservation is not permission to continue network work behind
@@ -159,8 +186,9 @@ Extend cache/TUI diagnostics with process-local prefetch counters suitable for t
 - message hits/misses/failed;
 - request- or byte-budget exhaustion.
 
-Normal TUI output remains quiet. `hey cache status` continues to report durable entry
-count and bytes; no persistent analytics file is added.
+Normal TUI output keeps optional failures quiet and shows only transient active work.
+`hey cache status` continues to report durable entry count and bytes; no persistent
+analytics file is added.
 
 ## Tests
 
@@ -211,10 +239,13 @@ budget tests.
 - `off` means on-demand caching, while max size zero means no cache.
 - `make check`, race tests and manual acceptance pass.
 
-## Commit
+## Commits
 
-Suggested implementation commit title:
+Implementation:
 
 ```text
-Prefetch visible TUI messages
+ce078e3 Prefetch visible TUI messages
+90cce47 Stabilize TUI mail transitions and mutations
 ```
+
+Keep this completion/handoff documentation in its own following commit.
