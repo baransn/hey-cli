@@ -300,6 +300,24 @@ list it, because an embedded body is not a downloadable file.
 The web app has the same content and renders it in a sandboxed iframe, which is why the
 `srcdoc` scrape in `ParseTopicEntriesHTML` never hit this.
 
+### TUI keybindings
+
+`internal/tuikeymap` is the single catalog for every full-screen TUI application action.
+A binding resolves inside an active context; aliases conflict only when their contexts can
+be active together. The resolved map drives routing, help, headers and `hey config keys`.
+Do not add a literal application shortcut beside it. `TestApplicationKeysUseTheRegistry`
+in `internal/tui/key_literal_manifest_test.go` allows only hardwired Escape/Ctrl+C and the
+direct Enter checks where a multiline text widget must keep its newline.
+
+Bindings come only from global `config.json`'s `tui.keybindings`; repository-local config
+must never provide them. Overrides replace defaults, `[]` unbinds optional actions, and
+Reply Later remains required. Text editing belongs to Bubbles. In a form, route hardwired
+Escape first, preserve Enter in multiline text, then resolve application commands such as
+field movement or submit, then hand ordinary input to the widget. Picker and form help
+must use the resolved aliases rather than literals. When adding an action, add it to the
+catalog, route it in its real context, add remap/retired-default/help tests, and document a
+changed default in `docs/tui-keybindings.md`.
+
 ### TUI structure
 
 The TUI uses the `sectionView` interface pattern. Each top-level section (Mail, Calendar, Journal) implements `sectionView` and owns its data, fetch commands, key handling, rendering, and help bindings. The main model delegates to the active view.

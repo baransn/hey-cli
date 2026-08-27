@@ -9,9 +9,9 @@ import (
 	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
-// coverPicker chooses the art over the Imbox's Previously Seen. The choice lasts
-// as long as the session: HEY serves a box's cover to the web app but not over
-// JSON, so there is nothing to read it back from and nowhere it belongs on disk.
+// coverPicker chooses the art over the Imbox's Previously Seen. The view applies it
+// immediately and stores the preset through viewContext's local config seam; HEY does not
+// serve the web cover over JSON, so each client keeps its own choice.
 type coverPicker struct {
 	plainModal
 

@@ -153,10 +153,10 @@ Reproduce opening the LinkedIn Imbox message titled “I want to connect,” whi
 Reproduce the report that a reply is sent to the intended correspondent and to the acting user.
 
 - Do not locally guess the current user's aliases, catch-alls, or redelivery contacts.
-- HEY's reply context endpoint (`GET /entries/{id}/replies/new.json`) owns those exclusion rules. The SDK does not currently expose it; add the typed operation to `hey-sdk`, test it there, and use it for both CLI and TUI recipient construction if reproduction confirms this gap.
+- HEY's reply context endpoint (`GET /entries/{id}/replies/new.json`) owns those exclusion rules. `hey-sdk/go` v0.28.0 exposes it as `Entries().NewReply`; use that typed operation for both CLI and TUI recipient construction.
 - Preserve the rule that the answered entry's sender is moved onto To.
 - Cover To/CC/BCC and acting-user alias exclusion in tests.
-- Call out and coordinate the separate SDK change and release before removing any temporary local `replace` directive.
+- Pin a released SDK operation rather than leaving a temporary local `replace` directive.
 
 ### Bulk label membership must be complete and staged
 
@@ -221,10 +221,48 @@ In Ghostty:
 - Documentation and CLI tools are sufficient to manage bindings without editing source.
 - Full and race gates pass.
 
+## Completion
+
+Completed on `feature/tui-keybindings-navigation`.
+
+Implementation checkpoints:
+
+- `66a7201 Fix TUI bundle and bulk mail actions`
+- `514e388 Use HEY reply context for recipients`
+- `0bb7861 Add shared navigation to Contacts and Screener`
+- `82e497e Complete configurable TUI navigation`
+
+The final implementation:
+
+- routes every full-screen TUI application action through `internal/tuikeymap`, including
+  Contacts, Screener, Calendar, Journal, account/picker/form contexts and viewport
+  navigation;
+- keeps Escape/Ctrl+C and multiline Enter behavior hardwired, with a source audit preventing
+  new literal application keys;
+- lists resolved action contexts in `hey config keys`, rejects terminal controls and bidi
+  controls in configured key names, preserves unrelated config keys and reports invalid
+  maps through `hey doctor` without breaking unrelated commands;
+- resolves bundle postings through `app_bundle_url`, keeps failed detail reads recoverable,
+  stages bulk label changes over the complete selected-ID set, and moves every selected
+  Imbox posting to Paper Trail;
+- uses the typed `Entries().NewReply` operation from `hey-sdk/go` v0.28.0 for both CLI and
+  TUI recipients, preserving HEY's acting-user and alias exclusions without a local SDK
+  checkout;
+- documents configuration, context conflicts, less/Mutt defaults and local-limit scope in
+  `docs/tui-keybindings.md`.
+
+Manual acceptance covered bundle/thread recovery, bulk Paper Trail, reply exclusions,
+Contacts/Screener navigation and representative Calendar remapping. `make check`,
+`make race-test`, and `make build` pass.
+
+Phase 6 may now begin from committed, stable navigation and reliability behavior.
+
 ## Commit
 
-Suggested commit title:
+Implementation commit:
 
 ```text
-Complete configurable TUI navigation
+82e497e Complete configurable TUI navigation
 ```
+
+Keep this completion/handoff documentation in its own following commit.

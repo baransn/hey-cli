@@ -18,21 +18,18 @@ Work is on:
 feature/tui-keybindings-navigation
 ```
 
-It is based on `feature/ghostty-mail-reader`, which includes:
+It is based on `feature/ghostty-mail-reader`. Phases 1–5 are complete and committed:
 
-- `p` in the reader: move to Paper Trail and return to Imbox.
-- `u` in the reader: mark unseen and return to Imbox.
-- reader-specific link rendering and presentation-table flattening.
+- configurable actions, global-only config, CLI tooling and doctor diagnostics;
+- less-like reader scrolling and internal search;
+- indexed mail lists, bounded jumps and Mutt-like local limits;
+- shared Contacts/Screener navigation and complete picker/form/calendar/journal remapping;
+- recoverable bundle/thread opens, staged bulk labels, complete selected Paper Trail moves,
+  and server-authoritative reply recipients.
 
-At the time this plan was written, Phase 1 had partial, uncommitted work in:
-
-- `internal/tuikeymap/`
-- `internal/config/config.go`
-- `internal/cmd/tui.go`
-- `internal/tui/{tui.go,mail.go,nav.go,section_view.go}`
-- related tests
-
-The Phase 1 agent must inspect and complete that work rather than starting a second implementation.
+The Phase 5 handoff is in `05-complete-remapping-and-docs.md`. Phase 6 may begin from this
+stable checkpoint; do not reintroduce literal TUI actions or source-scoped message-cache
+keys.
 
 ## Phases
 
@@ -204,16 +201,18 @@ When an Imbox has an active local limit, `L` selects every loaded, reachable row
 - Indices renumber the filtered projection like Mutt.
 - This project does not add list-level find-next/find-previous yet. `n`/`N` are reader-search actions only.
 
-## Operator-reported mail bugs to triage
+## Resolved operator-reported mail bugs
 
-These reports may predate the navigation work. Reproduce and classify each one before changing code; do not assume this branch caused it.
+Phase 5 reproduced and closed the reports without attributing them to the navigation work:
 
-- Opening the LinkedIn thread titled “I want to connect” from Imbox shows a red ASCII `resource not found` box and leaves the TUI unusable except for the hardwired double Ctrl+C exit. Investigate whether this is a non-topic/bundle posting or another missing-resource shape. A failed open must remain recoverable in the current list, with an actionable notice rather than a fatal/frozen application state.
-- Replying can address both the intended recipient and the acting user. Recipient construction must use HEY's server-side reply context/exclusion rules rather than locally guessing the user's aliases, catch-alls, or redelivery addresses. The known SDK gap is `GET /entries/{id}/replies/new.json`; if reproduction confirms it, add the typed operation to `hey-sdk` and consume it here rather than reimplementing exclusions.
-- Applying a label with `y` after multi-selecting Imbox rows appears to update only one or two threads. Label changes from a multi-selection must target the complete selected-ID set and report partial failures honestly.
-- The label-membership picker currently writes immediately on Enter. Space must stage/toggle label membership, Enter must accept/save all staged changes, and Escape must close without writing. Mixed membership across a multi-selection needs explicit behavior and tests; at minimum, staging an add must apply that label to every selected thread.
-
-These belong to Phase 5 hardening unless an earlier phase must touch the same bulk-selection path to satisfy its own acceptance criteria.
+- Bundle postings now resolve their topic through `app_bundle_url`; a posting with no topic
+  gets a bounded notice, and any failed detail read returns to a usable list.
+- CLI and TUI replies use `Entries().NewReply` from `hey-sdk/go` v0.28.0, so HEY removes the
+  acting user, aliases, catch-alls and redelivery contacts.
+- Label membership is staged with Space, discarded with Escape and committed with Enter over
+  the complete selected-ID set. Mixed state and partial failure are explicit.
+- A selected Imbox Paper Trail action sends every selected posting ID in one request and only
+  removes rows after success.
 
 ## Architecture principles
 
