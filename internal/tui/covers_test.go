@@ -659,6 +659,7 @@ func TestUncoveredAndFlatListsShowEverything(t *testing.T) {
 
 	flat := coveredList(coverTopo, 24, false, true, true)
 	flat.hideSeenState = true
+	flat.settleCover()
 	if got := flat.itemCount(); got != 3 {
 		t.Errorf("list without seen sections reaches %d postings, want 3", got)
 	}
