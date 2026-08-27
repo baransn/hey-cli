@@ -19,10 +19,10 @@ Do not invoke `$PAGER` for normal reading. The internal viewport is the source o
 Implementation commit:
 
 ```text
-dfeda5f Add less-like TUI reader navigation
+b87c082 Add less-like TUI reader navigation
 ```
 
-The commit is on `feature/tui-keybindings-navigation` after the Phase 1 commit `c794585`. It also updates the workflow in `plan/PLAN.md`: after operator testing, implementation code must be committed before a phase plan is updated, and the handoff-only plan update is committed separately before the next agent starts.
+The commit is on `feature/tui-keybindings-navigation` after the Phase 1 commit `86b21ff`. It also updates the workflow in `plan/PLAN.md`: after operator testing, implementation code must be committed before a phase plan is updated, and the handoff-only plan update is committed separately before the next agent starts.
 
 ### What landed
 

@@ -17,10 +17,10 @@ Give every mail list a Mutt-like indexed navigation model with visible row numbe
 Implementation commit:
 
 ```text
-bcd5cae Add indexed navigation to TUI mail lists
+74f738b Add indexed navigation to TUI mail lists
 ```
 
-The commit is on `feature/tui-keybindings-navigation` after the Phase 2 handoff commit `56c2f1f`.
+The commit is on `feature/tui-keybindings-navigation` after the Phase 2 handoff commit `e508d21`.
 
 ### What landed
 

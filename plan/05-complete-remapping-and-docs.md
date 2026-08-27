@@ -227,10 +227,10 @@ Completed on `feature/tui-keybindings-navigation`.
 
 Implementation checkpoints:
 
-- `66a7201 Fix TUI bundle and bulk mail actions`
-- `514e388 Use HEY reply context for recipients`
-- `0bb7861 Add shared navigation to Contacts and Screener`
-- `82e497e Complete configurable TUI navigation`
+- `0268031 Fix TUI bundle and bulk mail actions`
+- `a403461 Use HEY reply context for recipients`
+- `8ea096e Add shared navigation to Contacts and Screener`
+- `22422df Complete configurable TUI navigation`
 
 The final implementation:
 
@@ -262,7 +262,7 @@ Phase 6 may now begin from committed, stable navigation and reliability behavior
 Implementation commit:
 
 ```text
-82e497e Complete configurable TUI navigation
+22422df Complete configurable TUI navigation
 ```
 
 Keep this completion/handoff documentation in its own following commit.

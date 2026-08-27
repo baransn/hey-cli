@@ -34,7 +34,7 @@ refinement: Down now enters the filtered choices just like Tab.
 Implementation commit:
 
 ```text
-80f8eb5 Improve TUI label presentation and workflow
+22243d6 Improve TUI label presentation and workflow
 ```
 
 The implementation adds a shared bounded badge renderer without changing the two-row list
@@ -353,13 +353,13 @@ filter/create lifecycle, because both affect interactive geometry and focus rout
 Planning:
 
 ```text
-9bf01ee Plan TUI label presentation and workflow
+4c645d4 Plan TUI label presentation and workflow
 ```
 
 Implementation:
 
 ```text
-80f8eb5 Improve TUI label presentation and workflow
+22243d6 Improve TUI label presentation and workflow
 ```
 
 Keep this completion/handoff documentation in its own following commit.

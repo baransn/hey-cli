@@ -26,8 +26,8 @@ anchoring.
 Implementation commits:
 
 ```text
-ce078e3 Prefetch visible TUI messages
-90cce47 Stabilize TUI mail transitions and mutations
+8f76d55 Prefetch visible TUI messages
+358d639 Stabilize TUI mail transitions and mutations
 ```
 
 The follow-up commit includes the reproduction-led hardening found during acceptance:
@@ -244,8 +244,8 @@ budget tests.
 Implementation:
 
 ```text
-ce078e3 Prefetch visible TUI messages
-90cce47 Stabilize TUI mail transitions and mutations
+8f76d55 Prefetch visible TUI messages
+358d639 Stabilize TUI mail transitions and mutations
 ```
 
 Keep this completion/handoff documentation in its own following commit.

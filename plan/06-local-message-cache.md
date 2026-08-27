@@ -143,7 +143,7 @@ Use a fake clock and temporary cache directory. Unit tests must not sleep for TT
 Completed on `feature/tui-keybindings-navigation` in:
 
 ```text
-f45e8cf Add a local message cache
+d09b692 Add a local message cache
 ```
 
 Final policy decisions:
@@ -182,7 +182,7 @@ and smoke-test compilation pass.
 Implementation commit:
 
 ```text
-f45e8cf Add a local message cache
+d09b692 Add a local message cache
 ```
 
 Keep this completion/handoff documentation in its own following commit.

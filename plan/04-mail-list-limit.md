@@ -17,10 +17,10 @@ Add a local, instantaneous Mutt-style limit for the current mail source without 
 Implementation commit:
 
 ```text
-590003b Add local limits to TUI mail lists
+9537325 Add local limits to TUI mail lists
 ```
 
-The commit is on `feature/tui-keybindings-navigation` after the Phase 3 handoff commit `13398a8`.
+The commit is on `feature/tui-keybindings-navigation` after the Phase 3 handoff commit `ed31168`.
 
 ### What landed
 
