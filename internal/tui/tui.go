@@ -676,23 +676,39 @@ func (m model) View() tea.View {
 		content = overlayAt(content, toast, x, 0, m.width, m.contentHeight())
 	}
 	b.WriteString(content)
-	if status := m.status(); status != "" {
-		b.WriteString("\n" + status)
-	}
 
+	commandLine := m.commandLine()
+	if commandLine == "" {
+		if status := m.status(); status != "" {
+			b.WriteString("\n" + status)
+		}
+	}
 	helpView := m.renderedHelpView()
 	helpH := 0
 	if helpView != "" {
-		contentLines := strings.Count(b.String(), "\n")
 		helpH = strings.Count(helpView, "\n") + 1
-		footerH := 1 + helpH
+	}
+	renderedHelpH := helpH
+	if commandLine != "" {
+		renderedHelpH = max(renderedHelpH, 1)
+	}
+	if renderedHelpH > 0 {
+		contentLines := strings.Count(b.String(), "\n")
+		footerH := 1 + renderedHelpH
 		padLines := m.height - contentLines - footerH - 1
 		for range max(padLines, 0) {
 			b.WriteString("\n")
 		}
-
-		b.WriteString(renderRule(m.width, ""))
-		b.WriteString("\n" + helpView)
+		if commandLine != "" {
+			for range renderedHelpH - 1 {
+				b.WriteString("\n")
+			}
+			b.WriteString(renderRule(m.width, ""))
+			b.WriteString("\n" + commandLine)
+		} else {
+			b.WriteString(renderRule(m.width, ""))
+			b.WriteString("\n" + helpView)
+		}
 	}
 
 	v := tea.NewView(b.String())
@@ -707,14 +723,31 @@ func (m model) status() string {
 	return ""
 }
 
+func (m model) commandLine() string {
+	if provider, ok := m.activeView.(viewCommandLine); ok {
+		return provider.CommandLine()
+	}
+	return ""
+}
+
 func (m model) statusHeight() int {
-	if m.status() != "" {
+	if m.commandLine() != "" || m.status() != "" {
 		return 1
 	}
 	return 0
 }
 
 func (m *model) updateHelpBindings() {
+	// A command line replaces the rendered help but keeps its rows reserved. Opening a
+	// prompt therefore cannot move the mail list somebody is still looking at.
+	if m.commandLine() != "" {
+		contentHeight := m.contentHeight()
+		if contentHeight != m.vc.height {
+			m.vc.height = contentHeight
+			m.activeView.Resize(m.vc.width, contentHeight)
+		}
+		return
+	}
 	quitHint := helpBinding{"ctrl+c ctrl+c", "quit"}
 	if m.ctrlCOnce {
 		quitHint = helpBinding{"ctrl+c", "press again to quit"}
@@ -805,7 +838,7 @@ func (m model) renderedHelpView() string {
 	if view == "" {
 		return ""
 	}
-	reserved := headerHeight + 4 // one content row and the footer's three rows
+	reserved := headerHeight + m.statusHeight() + 4 // one content row and the footer's three rows
 	if m.mailWatchNotice() != "" {
 		reserved++
 	}

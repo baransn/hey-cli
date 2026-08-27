@@ -73,7 +73,7 @@ func Postings(postings []generated.Posting) []Posting {
 func NewPosting(posting generated.Posting) Posting {
 	return Posting{
 		ID:                    posting.Id,
-		TopicID:               TopicIDOf(posting),
+		TopicID:               TopicIDForPosting(posting),
 		CreatedAt:             posting.CreatedAt,
 		Name:                  terminal.SanitizeLine(posting.Name),
 		Summary:               terminal.SanitizeLine(posting.Summary),
@@ -131,23 +131,17 @@ func collectionsOf(collections []generated.Collection) []Collection {
 	return described
 }
 
-// TopicIDOf resolves the thread a posting opens: its own app_url, or — for a bundle,
-// whose app_url is its sender's contact page — its app_bundle_url. HEY points that at a
-// topic exactly when the bundle holds one unseen thread (haystack's `bundle_posting`
-// route), which is the thread the bundle row opens in the web app. A bundle with several
-// unseen threads opens a bundle view of its own, and one with none opens the contact, so
-// neither names a topic and both answer zero.
-func TopicIDOf(posting generated.Posting) int64 {
+// TopicIDForPosting follows the same distinction as HEY's posting links. A topic/entry
+// row names its thread in app_url. A bundled-contact row names the contact there and
+// carries the currently represented thread in app_bundle_url instead.
+func TopicIDForPosting(posting generated.Posting) int64 {
 	if id := TopicIDIn(posting.AppUrl); id != 0 {
 		return id
 	}
 	return TopicIDIn(posting.AppBundleUrl)
 }
 
-// TopicIDIn reads the thread out of a posting's URL, which is the only place HEY's
-// posting JSON says which topic a posting is: `_posting.jbuilder` serves no topic and no
-// topic_id, and the web app follows the URL. A URL that addresses something else — a
-// contact page, a bundle view — has no topic and answers zero.
+// TopicIDIn reads a thread ID from one of HEY's application URLs.
 func TopicIDIn(appURL string) int64 {
 	marker := strings.LastIndex(appURL, "/topics/")
 	if marker < 0 {

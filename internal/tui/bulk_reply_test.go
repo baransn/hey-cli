@@ -198,7 +198,7 @@ func TestTUIBulkReplyUsesThePreviouslySeenSelection(t *testing.T) {
 	if selected := view.postingList.selectedIDs(); !slices.Equal(selected, []int64{100}) {
 		t.Errorf("bulk reply cleared the box selection: %v", selected)
 	}
-	if !hasHelpBinding(view.HelpBindings(), "ctrl+u") {
+	if !hasHelpBinding(view.HelpBindings(), "U") {
 		t.Errorf("Previously Seen help does not offer undo: %v", view.HelpBindings())
 	}
 }
@@ -300,10 +300,10 @@ func TestTUIBulkReplyReviewsThenSendsAndOffersUndo(t *testing.T) {
 		t.Error("successful send should close the form and clear selection")
 	}
 	toast := deliverToView(view, answer)
-	if view.lastBulkReplyID != 900 || !strings.Contains(toast, "2 bulk replies queued with undo available") || !strings.Contains(toast, "press ctrl+u to undo") {
+	if view.lastBulkReplyID != 900 || !strings.Contains(toast, "2 bulk replies queued with undo available") || !strings.Contains(toast, "press U to undo") {
 		t.Errorf("delivery state = id:%d toast:%q", view.lastBulkReplyID, toast)
 	}
-	if !slices.ContainsFunc(view.HelpBindings(), func(b helpBinding) bool { return b.key == "ctrl+u" }) {
+	if !slices.ContainsFunc(view.HelpBindings(), func(b helpBinding) bool { return b.key == "U" }) {
 		t.Errorf("help does not offer undo: %v", view.HelpBindings())
 	}
 
@@ -384,7 +384,7 @@ func TestTUIBulkReplyImmediateDeliveryHasNoUndo(t *testing.T) {
 func TestTUIBulkReplyUndoSuccessAndExpiry(t *testing.T) {
 	view, _ := tuiBulkReplyServer(t)
 	view.lastBulkReplyID = 900
-	undone, ok := runCmd(view.HandleContentKey(keyPress("ctrl+u"))).(bulkReplyUndoneMsg)
+	undone, ok := runCmd(view.HandleContentKey(keyPress("U"))).(bulkReplyUndoneMsg)
 	if !ok || undone.err != nil {
 		t.Fatalf("undo returned %#v", undone)
 	}
@@ -396,7 +396,7 @@ func TestTUIBulkReplyUndoSuccessAndExpiry(t *testing.T) {
 	view, state := tuiBulkReplyServer(t)
 	state.undoStatus = http.StatusUnprocessableEntity
 	view.lastBulkReplyID = 900
-	undone = runCmd(view.HandleContentKey(keyPress("ctrl+u"))).(bulkReplyUndoneMsg)
+	undone = runCmd(view.HandleContentKey(keyPress("U"))).(bulkReplyUndoneMsg)
 	if undone.err == nil {
 		t.Fatal("expired undo should fail")
 	}

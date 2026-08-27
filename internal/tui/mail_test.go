@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -457,6 +458,70 @@ func TestMailViewKeepsAPartialThreadsNoticeAndLeavesItUnseen(t *testing.T) {
 	}
 }
 
+func TestMailViewBundleOpensTheThreadInItsBundleURL(t *testing.T) {
+	v := mailWithPostings()
+	bundle := mail.NewPosting(generated.Posting{
+		Id:           109435700,
+		Kind:         "bundle",
+		AppUrl:       "https://app.hey.com/contacts/25297640",
+		AppBundleUrl: "https://app.hey.com/topics/2103732378",
+		Name:         "I want to connect",
+	})
+	v.postingList.hideSeenState = true
+	v.postingList.setPostings([]mail.Posting{bundle})
+
+	if cmd := v.HandleContentKey(keyPress("enter")); cmd == nil || !v.requests.loading || v.requests.kind != mailRequestTopic {
+		t.Fatalf("bundle did not start its represented thread read: cmd=%v loading=%v kind=%v", cmd != nil, v.requests.loading, v.requests.kind)
+	}
+}
+
+func TestMailViewNonTopicPostingDoesNotStartAFatalDetailRead(t *testing.T) {
+	v := mailWithPostings()
+	bundle := mail.NewPosting(generated.Posting{
+		Id:      900,
+		AppUrl:  "https://app.hey.com/contacts/42",
+		Name:    "Contact without a represented thread",
+		Summary: "No topic URL",
+	})
+	v.postingList.hideSeenState = true
+	v.postingList.setPostings([]mail.Posting{bundle, {ID: 901, TopicID: 901, Name: "Next thread"}})
+
+	if cmd := v.HandleContentKey(keyPress("enter")); cmd != nil {
+		t.Fatal("a non-topic posting started a detail request")
+	}
+	if v.notice != "This item does not identify an email thread" || v.requests.loading || v.inThread {
+		t.Errorf("non-topic open state = notice:%q loading:%v thread:%v", v.notice, v.requests.loading, v.inThread)
+	}
+	v.HandleContentKey(keyPress("j"))
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 901 {
+		t.Errorf("list was not usable after non-topic open: %+v", selected)
+	}
+}
+
+func TestMailViewFailedThreadReadReturnsToUsableList(t *testing.T) {
+	v := mailWithPostings()
+	if cmd := v.HandleContentKey(keyPress("enter")); cmd == nil || !v.requests.loading {
+		t.Fatal("open did not begin a topic request")
+	}
+	requestID := v.requests.id
+	cmd, consumed := v.Update(topicLoadedMsg{
+		requestID: requestID,
+		boxID:     v.currentBoxID(),
+		topicID:   100,
+		err:       errors.New("resource not found"),
+	})
+	if !consumed || cmd != nil || v.requests.loading || v.inThread {
+		t.Fatalf("failed open state = consumed:%v cmd:%v loading:%v thread:%v", consumed, cmd != nil, v.requests.loading, v.inThread)
+	}
+	if !strings.Contains(v.notice, "Could not open thread") || !strings.Contains(v.notice, "resource not found") {
+		t.Errorf("failed open notice = %q", v.notice)
+	}
+	v.HandleContentKey(keyPress("j"))
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 101 {
+		t.Errorf("list navigation did not recover after failed open: %+v", selected)
+	}
+}
+
 func TestMailViewLeavesBubbledUpThreadAloneWhenOpened(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 	v.postingList.postings[0].BubbledUp = true
@@ -824,6 +889,43 @@ func TestMailViewUnseenFailureKeepsSeenState(t *testing.T) {
 	posting := v.postingList.postings[v.postingIndex(100)]
 	if !posting.Seen || posting.BubbledUp {
 		t.Errorf("failed unseen changed posting state: %+v", posting)
+	}
+}
+
+func TestMailViewPaperTrailKeyMovesEverySelectedPosting(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.selected = map[int64]struct{}{100: {}, 101: {}}
+
+	done, ok := runCmd(v.HandleContentKey(keyPress("p"))).(postingsActionDoneMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("bulk Paper Trail command = %#v", done)
+	}
+	got := map[int64]bool{}
+	for _, id := range recorded.body.PostingIDs {
+		got[id] = true
+	}
+	if len(got) != 2 || !got[100] || !got[101] {
+		t.Fatalf("Paper Trail posting IDs = %v, want 100 and 101", recorded.body.PostingIDs)
+	}
+	v.Update(done)
+	if len(v.postingList.postings) != 0 || len(v.postingList.selected) != 0 {
+		t.Errorf("bulk Paper Trail local state = postings:%+v selected:%v", v.postingList.postings, v.postingList.selected)
+	}
+	if v.notice != "2 selected threads moved to Paper Trail" {
+		t.Errorf("bulk Paper Trail notice = %q", v.notice)
+	}
+}
+
+func TestMailViewFailedBulkPaperTrailMoveKeepsSelection(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
+	v.postingList.selected = map[int64]struct{}{100: {}, 101: {}}
+	done := runCmd(v.HandleContentKey(keyPress("p"))).(postingsActionDoneMsg)
+	v.Update(done)
+	if len(v.postingList.postings) != 2 || len(v.postingList.selected) != 2 {
+		t.Errorf("failed bulk move changed local state: postings=%d selected=%v", len(v.postingList.postings), v.postingList.selected)
+	}
+	if !strings.Contains(v.notice, "Could not update selected threads") {
+		t.Errorf("failed bulk move notice = %q", v.notice)
 	}
 }
 
@@ -1311,12 +1413,12 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 	if !consumed || firstPostings == nil || len(v.boxes) != 1 || v.folderDiscoveryErr == "" {
 		t.Fatalf("folder failure state = consumed:%v command:%v sources:%+v error:%q", consumed, firstPostings != nil, v.boxes, v.folderDiscoveryErr)
 	}
-	if !strings.Contains(v.notice, "press b to retry") {
+	if !strings.Contains(v.notice, "press y to retry") {
 		t.Errorf("notice = %q", v.notice)
 	}
 	v.Update(runCmd(firstPostings))
 
-	retry := v.HandleContentKey(keyPress("g"))
+	retry := v.HandleContentKey(keyPress("y"))
 	if retry == nil || !v.requests.loading {
 		t.Fatal("b should retry failed folder discovery")
 	}
@@ -1359,7 +1461,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v, recorded := mailWithTestServer(t, http.StatusNoContent)
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-		v.HandleContentKey(keyPress("g"))
+		v.HandleContentKey(keyPress("y"))
 		if folderModal(v) == nil || !v.CapturingInput() {
 			t.Fatal("folder picker should capture input")
 		}
@@ -1367,8 +1469,9 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 			t.Errorf("folder picker view = %q", view)
 		}
 
-		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
-		if !ok || done.err != nil {
+		v.HandleContentKey(keyPress("space"))
+		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+		if !ok || len(done.results) != 1 || done.results[0].err != nil {
 			t.Fatalf("folder action returned %#v", done)
 		}
 		if recorded.path != "/postings/filings.json" || recorded.body.FolderID == nil || *recorded.body.FolderID != 12 {
@@ -1377,9 +1480,12 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 100 {
 			t.Errorf("posting_ids = %v", recorded.body.PostingIDs)
 		}
-		answer, consumed := v.Update(done)
-		if toast, _ := toastAndRest(t, answer); !consumed || toast != "Label Receipts added" {
-			t.Errorf("completion = consumed:%v toast:%q", consumed, toast)
+		refresh, consumed := v.Update(done)
+		if !consumed || refresh != nil || v.notice != "Labels updated for 1 thread" {
+			t.Errorf("completion = consumed:%v refresh:%v notice:%q", consumed, refresh != nil, v.notice)
+		}
+		if !postingHasFolder(v.postingList.postings[v.postingIndex(100)], 12) {
+			t.Error("successful staged add did not update local membership")
 		}
 	})
 
@@ -1388,12 +1494,13 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("g"))
+		v.HandleContentKey(keyPress("y"))
 		if view := v.View(); !strings.Contains(view, "[x] Receipts") || !strings.Contains(view, "Remove all labels") {
 			t.Errorf("folder picker view = %q", view)
 		}
-		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
-		if !ok || done.err != nil {
+		v.HandleContentKey(keyPress("space"))
+		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+		if !ok || len(done.results) != 1 || done.results[0].err != nil {
 			t.Fatalf("folder action returned %#v", done)
 		}
 		if recorded.method != http.MethodDelete || recorded.path != "/postings/filings.json" {
@@ -1402,6 +1509,10 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		if len(recorded.rawQueries) == 0 || !strings.Contains(recorded.rawQueries[len(recorded.rawQueries)-1], "folder_id=12") {
 			t.Errorf("queries = %v", recorded.rawQueries)
 		}
+		v.Update(done)
+		if postingHasFolder(v.postingList.postings[v.postingIndex(100)], 12) {
+			t.Error("successful staged removal left local membership")
+		}
 	})
 
 	t.Run("remove all", func(t *testing.T) {
@@ -1409,33 +1520,126 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("g"))
+		v.HandleContentKey(keyPress("y"))
 		v.HandleContentKey(keyPress("down"))
 		v.HandleContentKey(keyPress("down"))
-		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
-		if !ok || done.err != nil {
+		v.HandleContentKey(keyPress("space"))
+		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+		if !ok || len(done.results) != 1 || done.results[0].err != nil {
 			t.Fatalf("folder action returned %#v", done)
 		}
 		if len(recorded.rawQueries) == 0 || strings.Contains(recorded.rawQueries[len(recorded.rawQueries)-1], "folder_id=") {
 			t.Errorf("queries = %v, want no folder_id", recorded.rawQueries)
 		}
-		answer, _ := v.Update(done)
-		if toast := deliverToView(v, answer); toast != "All labels removed" {
-			t.Errorf("toast = %q", toast)
+		v.Update(done)
+		if v.notice != "Labels updated for 1 thread" {
+			t.Errorf("notice = %q", v.notice)
 		}
 	})
+}
+
+func TestMailViewFolderPickerAppliesOneStagedLabelToEverySelectedThread(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
+	v.postingList.hideSeenState = true
+	v.postingList.setPostings([]mail.Posting{{ID: 100, TopicID: 100, Name: "First"}, {ID: 101, TopicID: 101, Name: "Second"}})
+	v.postingList.selected = map[int64]struct{}{100: {}, 101: {}}
+
+	v.HandleContentKey(keyPress("y"))
+	if picker := folderModal(v); picker == nil || len(picker.postings) != 2 || !strings.Contains(v.View(), "Label 2 selected threads") {
+		t.Fatalf("bulk folder picker = %#v view=%q", picker, v.View())
+	}
+	v.HandleContentKey(keyPress("space"))
+	done := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+	if len(done.results) != 1 || done.results[0].err != nil {
+		t.Fatalf("bulk folder result = %#v", done)
+	}
+	got := map[int64]bool{}
+	for _, id := range recorded.body.PostingIDs {
+		got[id] = true
+	}
+	if len(got) != 2 || !got[100] || !got[101] {
+		t.Fatalf("bulk label posting IDs = %v, want 100 and 101", recorded.body.PostingIDs)
+	}
+	v.Update(done)
+	for _, posting := range v.postingList.postings {
+		if !postingHasFolder(posting, 12) {
+			t.Errorf("posting %d did not retain successful label add", posting.ID)
+		}
+	}
+}
+
+func TestMailViewFolderPickerMixedMembershipStagesAddForOnlyMissingThreads(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
+	v.postingList.hideSeenState = true
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 100, TopicID: 100, Name: "Filed", Folders: []mail.Folder{{ID: 12, Name: "Receipts"}}},
+		{ID: 101, TopicID: 101, Name: "Unfiled"},
+	})
+	v.postingList.selected = map[int64]struct{}{100: {}, 101: {}}
+
+	v.HandleContentKey(keyPress("y"))
+	if view := v.View(); !strings.Contains(view, "[-] Receipts") {
+		t.Fatalf("mixed membership was not shown: %q", view)
+	}
+	v.HandleContentKey(keyPress("space"))
+	done := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+	if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 101 {
+		t.Errorf("mixed add sent posting IDs %v, want only missing posting 101", recorded.body.PostingIDs)
+	}
+	v.Update(done)
+	if v.notice != "Labels updated for 2 threads" {
+		t.Errorf("mixed add notice = %q", v.notice)
+	}
+}
+
+func TestMailViewFolderPickerEscapeDiscardsEveryStage(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
+	v.HandleContentKey(keyPress("y"))
+	v.HandleContentKey(keyPress("space"))
+	if cmd := v.HandleContentKey(keyPress("esc")); cmd != nil {
+		t.Fatal("Escape returned a write command")
+	}
+	if folderModal(v) != nil || len(recorded.requests) != 0 || len(v.postingList.postings[0].Folders) != 0 {
+		t.Errorf("discard state = modal:%v requests:%v folders:%v", folderModal(v) != nil, recorded.requests, v.postingList.postings[0].Folders)
+	}
+}
+
+func TestMailViewFolderBatchRetainsSuccessAndReportsFailedLabel(t *testing.T) {
+	v := mailWithPostings()
+	v.pendingMutations = 1
+	v.Update(folderChangesDoneMsg{
+		sourceID:   v.currentBoxID(),
+		sourceKind: v.currentSourceKind(),
+		targets:    2,
+		results: []folderChangeResult{
+			{change: folderChange{kind: folderChangeAdd, folder: mail.Source{ID: 12, Name: "Receipts"}, name: "Receipts", postingIDs: []int64{100}}},
+			{change: folderChange{kind: folderChangeAdd, folder: mail.Source{ID: 13, Name: "Travel"}, name: "Travel", postingIDs: []int64{100, 101}}, err: errors.New("service unavailable")},
+		},
+	})
+	if !postingHasFolder(v.postingList.postings[v.postingIndex(100)], 12) {
+		t.Error("partial folder result lost the successful label")
+	}
+	if postingHasFolder(v.postingList.postings[v.postingIndex(100)], 13) || !strings.Contains(v.notice, "failed: Travel") {
+		t.Errorf("partial folder state = folders:%v notice:%q", v.postingList.postings[v.postingIndex(100)].Folders, v.notice)
+	}
+	if v.pendingMutations != 0 {
+		t.Errorf("pending mutations = %d, want 0", v.pendingMutations)
+	}
 }
 
 func TestMailViewFolderPickerCreatesFolder(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 
-	v.HandleContentKey(keyPress("g"))
-	if cmd := v.HandleContentKey(keyPress("enter")); cmd == nil || folderModal(v) == nil || !folderModal(v).creating {
+	v.HandleContentKey(keyPress("y"))
+	if cmd := v.HandleContentKey(keyPress("space")); cmd == nil || folderModal(v) == nil || !folderModal(v).creating {
 		t.Fatal("selecting create should focus the folder name input")
 	}
 	folderModal(v).input.SetValue("Travel receipts")
-	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
-	if !ok || done.err != nil || !done.created {
+	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+	if !ok || len(done.results) != 1 || done.results[0].err != nil || done.results[0].change.kind != folderChangeCreate {
 		t.Fatalf("create command returned %#v", done)
 	}
 	if recorded.path != "/postings/folders.json" || recorded.body.Folder.Name != "Travel receipts" {
@@ -1444,9 +1648,9 @@ func TestMailViewFolderPickerCreatesFolder(t *testing.T) {
 	if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 100 {
 		t.Errorf("posting_ids = %v", recorded.body.PostingIDs)
 	}
-	answer, consumed := v.Update(done)
-	if toast, _ := toastAndRest(t, answer); !consumed || toast != "Label Travel receipts created" {
-		t.Errorf("completion = consumed:%v toast:%q", consumed, toast)
+	refresh, consumed := v.Update(done)
+	if !consumed || refresh == nil || v.notice != "Labels updated for 1 thread" {
+		t.Errorf("completion = consumed:%v refresh:%v notice:%q", consumed, refresh != nil, v.notice)
 	}
 }
 
@@ -1461,7 +1665,7 @@ func TestMailViewFolderPickerScrollsAndSanitizesNames(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: id + 100, Kind: mail.KindFolder, Name: name})
 	}
 
-	v.HandleContentKey(keyPress("g"))
+	v.HandleContentKey(keyPress("y"))
 	for range 19 {
 		v.HandleContentKey(keyPress("down"))
 	}
@@ -1484,7 +1688,7 @@ func TestMailViewFolderPickerScrollsAndSanitizesNames(t *testing.T) {
 
 func TestMailViewFolderPickerTruncatesLongNamesToOneRow(t *testing.T) {
 	posting := mail.Posting{ID: 100, Summary: "Receipt"}
-	picker := newFolderPicker(posting, []mail.Source{{
+	picker := newFolderPicker([]mail.Posting{posting}, []mail.Source{{
 		ID: 12, Kind: mail.KindFolder,
 		Name: "A label name that is much wider than the picker",
 	}})
@@ -1505,9 +1709,10 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-	v.HandleContentKey(keyPress("g"))
-	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
-	if !ok || done.err == nil {
+	v.HandleContentKey(keyPress("y"))
+	v.HandleContentKey(keyPress("space"))
+	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderChangesDoneMsg)
+	if !ok || len(done.results) != 1 || done.results[0].err == nil {
 		t.Fatalf("folder action returned %#v, want an error", done)
 	}
 	cmd, consumed := v.Update(done)
@@ -1524,8 +1729,8 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 
 func TestMailViewFolderPickerRequiresNameAndCancels(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("g"))
-	v.HandleContentKey(keyPress("enter"))
+	v.HandleContentKey(keyPress("y"))
+	v.HandleContentKey(keyPress("space"))
 	if cmd := v.HandleContentKey(keyPress("enter")); cmd != nil {
 		t.Fatal("empty folder name should not submit")
 	}
@@ -2903,7 +3108,7 @@ func TestMailViewDefaultPickerKeys(t *testing.T) {
 			t.Errorf("%q did not open move picker", key)
 		}
 	}
-	for _, key := range []string{"g"} {
+	for _, key := range []string{"y"} {
 		v := mailWithPostings()
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.HandleContentKey(keyPress(key))
@@ -2911,7 +3116,7 @@ func TestMailViewDefaultPickerKeys(t *testing.T) {
 			t.Errorf("%q did not open labels picker", key)
 		}
 	}
-	for _, key := range []string{"n"} {
+	for _, key := range []string{"Y"} {
 		v := mailWithPostings()
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindCollection, Name: "Kitchen remodel"})
 		v.postingList.postings[0].TopicID = 100
@@ -2946,32 +3151,33 @@ func TestMailViewHelpBindings(t *testing.T) {
 	for _, b := range bindings {
 		keys[b.key] = true
 	}
-	for _, expected := range []string{"/", "r", "f", "m", "g", "e", "R", "a", "t", "s", "-"} {
+	for _, expected := range []string{"/", "r", "f", "m", "y", "e", "R", "a", "t", "s", "-"} {
 		if !keys[expected] {
 			t.Errorf("missing help binding for key %q", expected)
 		}
 	}
 }
 
-// A label scrolls rather than paging, so it advertises no page keys and p keeps meaning
-// paper trail.
-func TestMailViewLabelHelpOffersNoPageKeys(t *testing.T) {
+// A label uses the same rendered-row page movement as every mail list, while p keeps
+// meaning Paper Trail rather than an old previous-page command.
+func TestMailViewLabelHelpOffersIndexedPageMovement(t *testing.T) {
 	v := mailWithPostings()
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 	v.boxIndex = len(v.boxes) - 1
 	v.postingPaging.nextPage = "next-cursor"
 
+	bindings := v.HelpBindings()
 	var paperTrail int
-	for _, binding := range v.HelpBindings() {
-		if binding.desc == "next page" || binding.desc == "previous page" {
-			t.Errorf("label advertised a page binding: %+v", binding)
-		}
+	for _, binding := range bindings {
 		if binding.key == "p" && binding.desc == "paper trail" {
 			paperTrail++
 		}
 	}
+	if !hasHelpBinding(bindings, "pgdown") || !hasHelpBinding(bindings, "pgup") {
+		t.Errorf("label help is missing page movement: %v", bindings)
+	}
 	if paperTrail != 1 {
-		t.Errorf("label p bindings = paper-trail:%d; all=%v", paperTrail, v.HelpBindings())
+		t.Errorf("label p bindings = paper-trail:%d; all=%v", paperTrail, bindings)
 	}
 }
 
@@ -3000,10 +3206,10 @@ func TestMailViewHelpBindingsInMovePicker(t *testing.T) {
 
 func TestMailViewHelpBindingsInFolderPicker(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("g"))
+	v.HandleContentKey(keyPress("y"))
 
 	bindings := v.HelpBindings()
-	if len(bindings) != 4 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "enter" || bindings[3].key != "esc" {
+	if len(bindings) != 5 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "space" || bindings[3].key != "enter" || bindings[4].key != "esc" {
 		t.Errorf("folder picker help = %v", bindings)
 	}
 }
@@ -3168,12 +3374,12 @@ func TestMailViewHelpBindingsInSearchResults(t *testing.T) {
 	for _, binding := range bindings {
 		keys[binding.key] = true
 	}
-	for _, expected := range []string{"enter", "/"} {
+	for _, expected := range []string{"enter", "/", "pgdown", "pgup", "ctrl+d", "ctrl+u", "g", "G", ";"} {
 		if !keys[expected] {
 			t.Errorf("search results missing help binding %q: %v", expected, bindings)
 		}
 	}
-	// Results scroll on rather than paging, so there are no page keys to advertise.
+	// Search results do not expose reader match navigation or posting mutations.
 	for _, gone := range []string{"n", "p"} {
 		if keys[gone] {
 			t.Errorf("search results advertised a page binding %q: %v", gone, bindings)
@@ -3841,7 +4047,7 @@ func TestMailViewHelpBindingsNamePreviouslySeen(t *testing.T) {
 
 	v.seenActive = true
 	bindings := v.HelpBindings()
-	for _, key := range []string{"enter", "space", "b/ctrl+b", "a", "R", "u", "t", "m", "g", "n"} {
+	for _, key := range []string{"enter", "space", "b/ctrl+b", "a", "R", "u", "t", "m", "y", "Y"} {
 		if !hasHelpBinding(bindings, key) {
 			t.Errorf("seen screen help misses %q: %+v", key, bindings)
 		}

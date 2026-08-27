@@ -16,6 +16,18 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 	if got := keys.Primary(ActionMailListReplyLater); got != "R" {
 		t.Errorf("reply later primary = %q, want R", got)
 	}
+	if got := keys.Label(ActionMailListNext); got != "j/down" {
+		t.Errorf("list next aliases = %q, want j/down", got)
+	}
+	if got := keys.Label(ActionMailListPrevious); got != "k/up" {
+		t.Errorf("list previous aliases = %q, want k/up", got)
+	}
+	if got := keys.Primary(ActionMailListLabels); got != "y" {
+		t.Errorf("label membership primary = %q, want y", got)
+	}
+	if got := keys.Primary(ActionMailListCollections); got != "Y" {
+		t.Errorf("collection membership primary = %q, want Y", got)
+	}
 }
 
 func TestOverrideReplacesDefaults(t *testing.T) {
@@ -145,6 +157,18 @@ func TestActionLookupRespectsContext(t *testing.T) {
 	}
 	if got := keys.Action(ContextMailList, "up"); got != ActionMailListPrevious {
 		t.Errorf("up in mail.list = %q, want previous", got)
+	}
+	if got := keys.Action(ContextMailList, "j"); got != ActionMailListNext {
+		t.Errorf("j in mail.list = %q, want next", got)
+	}
+	if got := keys.Action(ContextMailList, "k"); got != ActionMailListPrevious {
+		t.Errorf("k in mail.list = %q, want previous", got)
+	}
+	if got := keys.Action(ContextMailList, "G"); got != ActionMailListGotoLoadedBottom {
+		t.Errorf("G in mail.list = %q, want loaded bottom", got)
+	}
+	if got := keys.Action(ContextMailList, ";"); got != ActionMailListJump {
+		t.Errorf("; in mail.list = %q, want jump", got)
 	}
 	if got := keys.Action(ContextMailReader, "space"); got != ActionMailReaderPageDown {
 		t.Errorf("space in mail.reader = %q, want page down", got)

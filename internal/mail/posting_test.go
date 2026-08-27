@@ -58,6 +58,19 @@ func TestNewPostingKeepsWhatARowShows(t *testing.T) {
 
 // The zone HEY served is the reader's own, and it decides which day a late-evening thread
 // falls on. Normalizing it away is the bug that made `hey journal list` print yesterday.
+func TestNewPostingUsesBundleURLForTheThreadRepresentedByABundle(t *testing.T) {
+	posting := NewPosting(generated.Posting{
+		Id:           109435700,
+		Kind:         "bundle",
+		Name:         "I want to connect",
+		AppUrl:       "https://app.hey.com/contacts/25297640",
+		AppBundleUrl: "https://app.hey.com/topics/2103732378",
+	})
+	if posting.TopicID != 2103732378 {
+		t.Errorf("bundle topic ID = %d, want 2103732378", posting.TopicID)
+	}
+}
+
 func TestNewPostingKeepsTheZoneHEYServed(t *testing.T) {
 	berlin := time.FixedZone("CEST", 2*3600)
 	created := time.Date(2026, 8, 21, 1, 30, 0, 0, berlin)
@@ -95,7 +108,7 @@ func TestNewPostingReadsTheThreadOutOfTheAppURL(t *testing.T) {
 // A bundle's app_url is its sender's contact page, but HEY points app_bundle_url at a
 // topic when the bundle holds one unseen thread — the thread the row opens in the web
 // app. That is the only URL such a posting names its thread in.
-func TestTopicIDOfFallsBackToTheBundleURL(t *testing.T) {
+func TestTopicIDForPostingFallsBackToTheBundleURL(t *testing.T) {
 	tests := map[string]struct {
 		posting generated.Posting
 		want    int64
@@ -132,7 +145,7 @@ func TestTopicIDOfFallsBackToTheBundleURL(t *testing.T) {
 
 	for name, test := range tests {
 		test.posting.Kind = "bundle"
-		if got := TopicIDOf(test.posting); got != test.want {
+		if got := TopicIDForPosting(test.posting); got != test.want {
 			t.Errorf("%s: topic ID = %d, want %d", name, got, test.want)
 		}
 		described := NewPosting(test.posting)

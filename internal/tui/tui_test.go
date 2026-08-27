@@ -225,7 +225,7 @@ func TestQuestionMarkTogglesHelpAndResizesContent(t *testing.T) {
 	if !m.help.hidden || m.help.view() != "" {
 		t.Error("question mark should hide shortcut help")
 	}
-	if want := m.height - headerHeight; m.vc.height != want {
+	if want := m.height - headerHeight - m.statusHeight(); m.vc.height != want {
 		t.Errorf("content height after hiding help = %d, want %d", m.vc.height, want)
 	}
 	lines := strings.Split(strings.TrimRight(stripANSI(m.View().Content), "\n"), "\n")
@@ -297,6 +297,28 @@ func TestHelpPreferenceFailureIsShown(t *testing.T) {
 	}
 }
 
+func TestModelDoesNotPromoteThreadOpenFailureToFatalError(t *testing.T) {
+	m := modelWithBoxes()
+	updated, cmd := m.Update(keyPress("enter"))
+	m = updated.(model)
+	if cmd == nil || !m.loading {
+		t.Fatal("opening the selected thread did not start a read")
+	}
+	updated, _ = m.Update(topicLoadedMsg{
+		requestID: m.mailView.requests.id,
+		boxID:     m.mailView.currentBoxID(),
+		topicID:   100,
+		err:       errors.New("resource not found"),
+	})
+	m = updated.(model)
+	if m.err != nil || m.loading || m.mailView.inThread {
+		t.Fatalf("failed detail became fatal: err=%v loading=%v thread=%v", m.err, m.loading, m.mailView.inThread)
+	}
+	if rendered := stripANSI(m.View().Content); !strings.Contains(rendered, "Could not open thread") || !strings.Contains(rendered, "Hello world") {
+		t.Errorf("failed detail did not return to the list:\n%s", rendered)
+	}
+}
+
 func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 	for _, width := range []int{32, 40, 48, 64, 80, 100} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
@@ -323,8 +345,8 @@ func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 			updated, _ = m.Update(keyPress("esc"))
 			m = updated.(model)
 			assertModelLayoutHeight(t, m)
-			if m.statusHeight() != 0 {
-				t.Fatal("leaving a thread should release its status row")
+			if m.statusHeight() != 1 {
+				t.Fatal("returning to the indexed list should keep its status row")
 			}
 		})
 	}
@@ -332,14 +354,14 @@ func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 
 func assertModelLayoutHeight(t *testing.T, m model) {
 	t.Helper()
-	wantContentHeight := max(m.height-headerHeight-m.help.height()-m.statusHeight()-3, 1)
+	wantContentHeight := max(m.height-headerHeight-m.renderedHelpHeight()-m.statusHeight()-3, 1)
 	if m.vc.height != wantContentHeight {
-		t.Errorf("content height = %d, want %d for status height %d and help height %d", m.vc.height, wantContentHeight, m.statusHeight(), m.help.height())
+		t.Errorf("content height = %d, want %d for status height %d and help height %d", m.vc.height, wantContentHeight, m.statusHeight(), m.renderedHelpHeight())
 	}
 	if m.mailView.topicViewport.Height() != wantContentHeight {
 		t.Errorf("reader viewport height = %d, want %d", m.mailView.topicViewport.Height(), wantContentHeight)
 	}
-	allocatedHeight := headerHeight + m.vc.height + m.statusHeight() + m.help.height() + 3
+	allocatedHeight := headerHeight + m.vc.height + m.statusHeight() + m.renderedHelpHeight() + 3
 	if allocatedHeight != m.height {
 		t.Errorf("allocated layout height = %d, want terminal height %d", allocatedHeight, m.height)
 	}
