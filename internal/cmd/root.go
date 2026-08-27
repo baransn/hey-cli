@@ -527,7 +527,7 @@ func commandUsesMessageCache(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "attachments", "cache", "hey", "threads", "tui":
+	case "attachment", "cache", "hey", "thread", "tui":
 		return true
 	default:
 		return false

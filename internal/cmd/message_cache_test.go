@@ -202,8 +202,8 @@ func TestMalformedCachePolicyOnlyStopsCacheAwareCommands(t *testing.T) {
 	if _, _, err := runAuthCommand(t, home, server.URL, "", true, "cache", "status"); err == nil || !strings.Contains(err.Error(), "invalid message cache configuration") {
 		t.Fatalf("cache status error = %v", err)
 	}
-	if _, _, err := runAuthCommand(t, home, server.URL, "test-token", true, "threads", "7"); err == nil || !strings.Contains(err.Error(), "invalid message cache configuration") {
-		t.Fatalf("threads error = %v", err)
+	if _, _, err := runAuthCommand(t, home, server.URL, "test-token", true, "thread", "read", "7"); err == nil || !strings.Contains(err.Error(), "invalid message cache configuration") {
+		t.Fatalf("thread read error = %v", err)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestStatsExposeMessageCacheHits(t *testing.T) {
 	server, reads := threadEntriesServer(t, [][]int64{{11}}, map[int64]string{11: "<p>cached</p>"})
 	home := t.TempDir()
 	for invocation := range 2 {
-		_, response, err := runAuthCommand(t, home, server.URL, "test-token", true, "--stats", "threads", "7")
+		_, response, err := runAuthCommand(t, home, server.URL, "test-token", true, "--stats", "thread", "read", "7")
 		if err != nil {
 			t.Fatal(err)
 		}
