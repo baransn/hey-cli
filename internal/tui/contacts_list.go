@@ -42,10 +42,28 @@ func (l *contactList) moveUp() {
 }
 
 func (l *contactList) moveDown() {
-	if l.cursor < len(l.contacts)-1 {
-		l.cursor++
-		l.ensureVisible()
+	l.moveBy(1)
+}
+
+func (l *contactList) moveBy(delta int) {
+	if len(l.contacts) == 0 {
+		return
 	}
+	l.cursor = max(0, min(l.cursor+delta, len(l.contacts)-1))
+	l.ensureVisible()
+}
+
+func (l *contactList) gotoTop() {
+	l.cursor = 0
+	l.ensureVisible()
+}
+
+func (l *contactList) gotoLoadedBottom() {
+	if len(l.contacts) == 0 {
+		return
+	}
+	l.cursor = len(l.contacts) - 1
+	l.ensureVisible()
 }
 
 // visibleCount is how many contacts the window holds. Each one takes one line.

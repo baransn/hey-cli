@@ -57,6 +57,65 @@ func TestMailListRemapAddsAlias(t *testing.T) {
 	}
 }
 
+func TestContactsListRemapDrivesNavigationAndHelp(t *testing.T) {
+	v := newContactsView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionContactsListNext:     {"z"},
+		tuikeymap.ActionContactsListPageDown: {"P"},
+	})
+	v.loaded = true
+	v.list.setContacts([]Contact{{ID: 1}, {ID: 2}})
+
+	v.HandleContentKey(keyPress("j"))
+	if v.list.cursor != 0 {
+		t.Error("the retired contact-list default j still moved the cursor")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if v.list.cursor != 1 {
+		t.Error("the remapped contact-list next action did not move the cursor")
+	}
+	if !hasHelpBinding(v.HelpBindings(), "P") {
+		t.Errorf("contact help omitted the remapped page alias: %v", v.HelpBindings())
+	}
+}
+
+func TestContactsDetailRemapRetiresOldShortcut(t *testing.T) {
+	v := newContactsView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionContactsDetailEdit: {"E"},
+	})
+	v.inDetail = true
+	v.detail = Contact{ID: 7, Name: "Jane Doe", EmailAddress: "jane@example.com"}
+
+	v.HandleContentKey(keyPress("e"))
+	if v.contactForm != nil {
+		t.Error("the retired detail edit key still opened the form")
+	}
+	v.HandleContentKey(keyPress("E"))
+	if v.contactForm == nil {
+		t.Error("the remapped detail edit key did not open the form")
+	}
+}
+
+func TestScreenerRemapDrivesDecisionAndHelp(t *testing.T) {
+	v := newScreenerView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionScreenerScreenIn: {"z"},
+	})
+	v.pending.setRows([]screenerRow{{id: 1, name: "Jane Doe"}}, "")
+
+	v.HandleContentKey(keyPress("y"))
+	if v.mutations != 0 {
+		t.Error("the retired screen-in key still started a decision")
+	}
+	if cmd := v.HandleContentKey(keyPress("z")); cmd == nil || v.mutations != 1 {
+		t.Error("the remapped screen-in key did not start a decision")
+	}
+	if !hasHelpBinding(v.HelpBindings(), "z") {
+		t.Errorf("screener help omitted the remapped alias: %v", v.HelpBindings())
+	}
+}
+
 func TestReaderHelpShowsEveryConfiguredAlias(t *testing.T) {
 	v := newMailView(testVC())
 	v.vc.keys = remappedKeys(t, map[string][]string{
@@ -93,14 +152,14 @@ func TestSectionAndBoxHeadersShowPrimaryAliasOnly(t *testing.T) {
 func TestRemappedBackKeyExitsThreadAndEscapeStaysHardwired(t *testing.T) {
 	m := modelWithBoxes()
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionBack: {"x"},
+		tuikeymap.ActionBack: {"z"},
 	})
 
 	m.mailView.inThread = true
-	updated, _ := m.Update(keyPress("x"))
+	updated, _ := m.Update(keyPress("z"))
 	m = updated.(model)
 	if m.activeView.InThread() {
-		t.Error("the remapped back key x did not exit the thread")
+		t.Error("the remapped back key z did not exit the thread")
 	}
 
 	m.mailView.inThread = true

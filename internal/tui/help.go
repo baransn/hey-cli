@@ -5,12 +5,24 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // helpBinding is a key-description pair for the help bar.
 type helpBinding struct {
 	key  string
 	desc string
+}
+
+func resolvedHelpBindings(keys tuikeymap.Map, actions ...string) []helpBinding {
+	bindings := make([]helpBinding, 0, len(actions))
+	for _, action := range actions {
+		if label := keys.Label(action); label != "" {
+			bindings = append(bindings, helpBinding{key: label, desc: tuikeymap.Description(action)})
+		}
+	}
+	return bindings
 }
 
 // modifiersLast moves the chorded keys to the end of the bar, keeping the order

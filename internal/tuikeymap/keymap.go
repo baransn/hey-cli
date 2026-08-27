@@ -13,12 +13,16 @@ import (
 type Context string
 
 const (
-	ContextGlobal     Context = "global"
-	ContextSectionNav Context = "navigation.section"
-	ContextSubnav     Context = "navigation.subnav"
-	ContextMailNav    Context = "mail.navigation"
-	ContextMailList   Context = "mail.list"
-	ContextMailReader Context = "mail.reader"
+	ContextGlobal          Context = "global"
+	ContextSectionNav      Context = "navigation.section"
+	ContextSubnav          Context = "navigation.subnav"
+	ContextMailNav         Context = "mail.navigation"
+	ContextMailList        Context = "mail.list"
+	ContextMailReader      Context = "mail.reader"
+	ContextContactsList    Context = "contacts.list"
+	ContextContactsDetail  Context = "contacts.detail"
+	ContextScreenerList    Context = "screener.list"
+	ContextScreenerConfirm Context = "screener.confirm"
 )
 
 const (
@@ -105,6 +109,39 @@ const (
 	ActionMailReaderNextAttachment     = "mail.reader.next_attachment"
 	ActionMailReaderSaveAttachment     = "mail.reader.save_attachment"
 	ActionMailReaderOpenAttachment     = "mail.reader.open_attachment"
+
+	ActionContactsListNext             = "contacts.list.next"
+	ActionContactsListPrevious         = "contacts.list.previous"
+	ActionContactsListPageDown         = "contacts.list.page_down"
+	ActionContactsListPageUp           = "contacts.list.page_up"
+	ActionContactsListHalfPageDown     = "contacts.list.half_page_down"
+	ActionContactsListHalfPageUp       = "contacts.list.half_page_up"
+	ActionContactsListGotoTop          = "contacts.list.goto_top"
+	ActionContactsListGotoLoadedBottom = "contacts.list.goto_loaded_bottom"
+	ActionContactsListOpen             = "contacts.list.open"
+	ActionContactsListAdd              = "contacts.list.add"
+	ActionContactsListReload           = "contacts.list.reload"
+	ActionContactsListReveal           = "contacts.list.show_again"
+	ActionContactsDetailEdit           = "contacts.detail.edit"
+	ActionContactsDetailNote           = "contacts.detail.edit_note"
+	ActionContactsDetailHide           = "contacts.detail.hide"
+	ActionContactsDetailDeleteNote     = "contacts.detail.delete_note"
+
+	ActionScreenerNext             = "screener.next"
+	ActionScreenerPrevious         = "screener.previous"
+	ActionScreenerPageDown         = "screener.page_down"
+	ActionScreenerPageUp           = "screener.page_up"
+	ActionScreenerHalfPageDown     = "screener.half_page_down"
+	ActionScreenerHalfPageUp       = "screener.half_page_up"
+	ActionScreenerGotoTop          = "screener.goto_top"
+	ActionScreenerGotoLoadedBottom = "screener.goto_loaded_bottom"
+	ActionScreenerSwitchTab        = "screener.switch_tab"
+	ActionScreenerScreenIn         = "screener.screen_in"
+	ActionScreenerScreenOut        = "screener.screen_out"
+	ActionScreenerClear            = "screener.clear_all"
+	ActionScreenerClose            = "screener.close"
+	ActionScreenerConfirmClear     = "screener.confirm_clear"
+	ActionScreenerCancelClear      = "screener.cancel_clear"
 )
 
 type Action struct {
@@ -200,6 +237,39 @@ var actions = []Action{
 	{Name: ActionMailReaderNextAttachment, Context: ContextMailReader, Description: "next attachment", Defaults: []string{"]"}},
 	{Name: ActionMailReaderSaveAttachment, Context: ContextMailReader, Description: "save attachment", Defaults: []string{"s"}},
 	{Name: ActionMailReaderOpenAttachment, Context: ContextMailReader, Description: "open attachment", Defaults: []string{"o"}},
+
+	{Name: ActionContactsListNext, Context: ContextContactsList, Description: "next", Defaults: []string{"j", "down"}},
+	{Name: ActionContactsListPrevious, Context: ContextContactsList, Description: "previous", Defaults: []string{"k", "up"}},
+	{Name: ActionContactsListPageDown, Context: ContextContactsList, Description: "page down", Defaults: []string{"pgdown"}},
+	{Name: ActionContactsListPageUp, Context: ContextContactsList, Description: "page up", Defaults: []string{"pgup"}},
+	{Name: ActionContactsListHalfPageDown, Context: ContextContactsList, Description: "half page down", Defaults: []string{"ctrl+d"}},
+	{Name: ActionContactsListHalfPageUp, Context: ContextContactsList, Description: "half page up", Defaults: []string{"ctrl+u"}},
+	{Name: ActionContactsListGotoTop, Context: ContextContactsList, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionContactsListGotoLoadedBottom, Context: ContextContactsList, Description: "go to loaded bottom", Defaults: []string{"G"}},
+	{Name: ActionContactsListOpen, Context: ContextContactsList, Description: "open", Defaults: []string{"enter"}},
+	{Name: ActionContactsListAdd, Context: ContextContactsList, Description: "add", Defaults: []string{"a"}},
+	{Name: ActionContactsListReload, Context: ContextContactsList, Description: "reload", Defaults: []string{"r"}},
+	{Name: ActionContactsListReveal, Context: ContextContactsList, Description: "show again", Defaults: []string{"u"}},
+	{Name: ActionContactsDetailEdit, Context: ContextContactsDetail, Description: "edit", Defaults: []string{"e"}},
+	{Name: ActionContactsDetailNote, Context: ContextContactsDetail, Description: "edit note", Defaults: []string{"n"}},
+	{Name: ActionContactsDetailHide, Context: ContextContactsDetail, Description: "hide", Defaults: []string{"h"}},
+	{Name: ActionContactsDetailDeleteNote, Context: ContextContactsDetail, Description: "delete note", Defaults: []string{"x"}},
+
+	{Name: ActionScreenerNext, Context: ContextScreenerList, Description: "next", Defaults: []string{"j", "down"}},
+	{Name: ActionScreenerPrevious, Context: ContextScreenerList, Description: "previous", Defaults: []string{"k", "up"}},
+	{Name: ActionScreenerPageDown, Context: ContextScreenerList, Description: "page down", Defaults: []string{"pgdown"}},
+	{Name: ActionScreenerPageUp, Context: ContextScreenerList, Description: "page up", Defaults: []string{"pgup"}},
+	{Name: ActionScreenerHalfPageDown, Context: ContextScreenerList, Description: "half page down", Defaults: []string{"ctrl+d"}},
+	{Name: ActionScreenerHalfPageUp, Context: ContextScreenerList, Description: "half page up", Defaults: []string{"ctrl+u"}},
+	{Name: ActionScreenerGotoTop, Context: ContextScreenerList, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionScreenerGotoLoadedBottom, Context: ContextScreenerList, Description: "go to loaded bottom", Defaults: []string{"G"}},
+	{Name: ActionScreenerSwitchTab, Context: ContextScreenerList, Description: "switch pane", Defaults: []string{"tab"}},
+	{Name: ActionScreenerScreenIn, Context: ContextScreenerList, Description: "screen in", Defaults: []string{"y", "i"}},
+	{Name: ActionScreenerScreenOut, Context: ContextScreenerList, Description: "screen out", Defaults: []string{"n"}},
+	{Name: ActionScreenerClear, Context: ContextScreenerList, Description: "clear all", Defaults: []string{"X"}},
+	{Name: ActionScreenerClose, Context: ContextScreenerList, Description: "back to mail", Defaults: []string{"q"}},
+	{Name: ActionScreenerConfirmClear, Context: ContextScreenerConfirm, Description: "clear all unscreened email", Defaults: []string{"y", "enter"}},
+	{Name: ActionScreenerCancelClear, Context: ContextScreenerConfirm, Description: "cancel", Defaults: []string{"n", "q"}},
 }
 
 type Map struct {
@@ -299,6 +369,8 @@ var activeContextSets = [][]Context{
 	{ContextGlobal, ContextSubnav, ContextMailNav},
 	{ContextGlobal, ContextMailNav, ContextMailList},
 	{ContextGlobal, ContextMailNav, ContextMailReader},
+	{ContextGlobal, ContextContactsList},
+	{ContextGlobal, ContextContactsDetail},
 }
 
 func ValidateKey(key string) error {

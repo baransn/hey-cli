@@ -11,6 +11,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Screener messages ---
@@ -200,10 +201,28 @@ func (p *screenerPane) moveUp(visible int) {
 }
 
 func (p *screenerPane) moveDown(visible int) {
-	if p.cursor < len(p.rows)-1 {
-		p.cursor++
-		p.ensureVisible(visible)
+	p.moveBy(1, visible)
+}
+
+func (p *screenerPane) moveBy(delta, visible int) {
+	if len(p.rows) == 0 {
+		return
 	}
+	p.cursor = max(0, min(p.cursor+delta, len(p.rows)-1))
+	p.ensureVisible(visible)
+}
+
+func (p *screenerPane) gotoTop(visible int) {
+	p.cursor = 0
+	p.ensureVisible(visible)
+}
+
+func (p *screenerPane) gotoLoadedBottom(visible int) {
+	if len(p.rows) == 0 {
+		return
+	}
+	p.cursor = len(p.rows) - 1
+	p.ensureVisible(visible)
 }
 
 func (p *screenerPane) ensureVisible(visible int) {
@@ -369,34 +388,42 @@ func (v *screenerView) AccountSwitchBlocked() bool { return v.mutations > 0 }
 
 func (v *screenerView) HelpBindings() []helpBinding {
 	if v.confirmingClear {
-		return []helpBinding{
-			{"y", "clear all unscreened email"},
-			{"n/esc", "cancel"},
-		}
-	}
-	bindings := []helpBinding{{"↑↓", "navigate"}}
-	if v.tab == screenerPendingTab {
-		bindings = append(bindings,
-			helpBinding{key: v.screenQuestion()},
-			helpBinding{"tab", "screener history"},
+		bindings := resolvedHelpBindings(v.vc.keys,
+			tuikeymap.ActionScreenerConfirmClear,
+			tuikeymap.ActionScreenerCancelClear,
 		)
-	} else {
-		bindings = append(bindings, helpBinding{"tab", "the screener"})
+		return append(bindings, helpBinding{"esc", "cancel"})
 	}
-	bindings = append(bindings, helpBinding{"X", "clear all"})
-	return append(bindings, helpBinding{"esc/q", "back to mail"})
+	actions := []string{
+		tuikeymap.ActionScreenerPageDown,
+		tuikeymap.ActionScreenerPageUp,
+		tuikeymap.ActionScreenerHalfPageDown,
+		tuikeymap.ActionScreenerHalfPageUp,
+		tuikeymap.ActionScreenerGotoTop,
+		tuikeymap.ActionScreenerGotoLoadedBottom,
+	}
+	bindings := resolvedHelpBindings(v.vc.keys, actions...)
+	if v.tab == screenerPendingTab {
+		bindings = append(bindings, helpBinding{key: v.screenQuestion()})
+	}
+	bindings = append(bindings, resolvedHelpBindings(v.vc.keys,
+		tuikeymap.ActionScreenerSwitchTab,
+		tuikeymap.ActionScreenerClear,
+		tuikeymap.ActionScreenerClose,
+	)...)
+	return modifiersLast(bindings)
 }
 
 // screenQuestion renders the screening prompt for the help bar: the question
 // in chrome, then Yes and No as keys with their hotkey letters underlined.
 func (v *screenerView) screenQuestion() string {
 	question := v.vc.styles.helpDesc.Render("Want to get emails from them?")
-	yes := renderNavLabel("Yes", "Y", v.vc.styles.helpKey)
+	yes := renderNavLabel("Yes", v.vc.keys.Primary(tuikeymap.ActionScreenerScreenIn), v.vc.styles.helpKey)
 	noLabel := "No"
 	if v.emphaticNo {
 		noLabel = "Fuck no!"
 	}
-	no := renderNavLabel(noLabel, "N", v.vc.styles.helpKey)
+	no := renderNavLabel(noLabel, v.vc.keys.Primary(tuikeymap.ActionScreenerScreenOut), v.vc.styles.helpKey)
 	return question + " " + yes + " " + no
 }
 
@@ -417,38 +444,50 @@ func (v *screenerView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.confirmingClear {
 		return v.handleClearConfirmationKey(msg)
 	}
-
-	key := msg.String()
-	if key == "F" {
+	if msg.String() == "F" {
 		v.emphaticNo = !v.emphaticNo
 		return nil
 	}
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return v.close()
-	case tea.KeyTab:
-		return v.switchTab(v.otherTab())
-	case tea.KeyUp:
-		v.pane().moveUp(v.visibleRows())
-		return nil
-	case tea.KeyDown:
-		v.pane().moveDown(v.visibleRows())
-		return v.loadMoreRows()
 	}
 
-	switch key {
-	case "q":
+	pane := v.pane()
+	visible := v.visibleRows()
+	action := v.vc.keys.Action(tuikeymap.ContextScreenerList, msg.String())
+	switch action {
+	case tuikeymap.ActionScreenerClose:
 		return v.close()
-	case "k":
-		v.pane().moveUp(v.visibleRows())
-	case "j":
-		v.pane().moveDown(v.visibleRows())
+	case tuikeymap.ActionScreenerSwitchTab:
+		return v.switchTab(v.otherTab())
+	case tuikeymap.ActionScreenerPrevious:
+		pane.moveUp(visible)
+	case tuikeymap.ActionScreenerNext:
+		pane.moveDown(visible)
 		return v.loadMoreRows()
-	case "y", "i":
+	case tuikeymap.ActionScreenerPageDown:
+		pane.moveBy(visible, visible)
+		return v.loadMoreRows()
+	case tuikeymap.ActionScreenerPageUp:
+		pane.moveBy(-visible, visible)
+	case tuikeymap.ActionScreenerHalfPageDown:
+		pane.moveBy(max(visible/2, 1), visible)
+		return v.loadMoreRows()
+	case tuikeymap.ActionScreenerHalfPageUp:
+		pane.moveBy(-max(visible/2, 1), visible)
+	case tuikeymap.ActionScreenerGotoTop:
+		pane.gotoTop(visible)
+	case tuikeymap.ActionScreenerGotoLoadedBottom:
+		wasAtBottom := pane.cursor == len(pane.rows)-1
+		pane.gotoLoadedBottom(visible)
+		if wasAtBottom {
+			return v.loadMoreRows()
+		}
+	case tuikeymap.ActionScreenerScreenIn:
 		return v.screen(hey.ClearanceApproved)
-	case "n":
+	case tuikeymap.ActionScreenerScreenOut:
 		return v.screen(hey.ClearanceDenied)
-	case "X":
+	case tuikeymap.ActionScreenerClear:
 		v.confirmingClear = true
 		v.notice = ""
 	}
@@ -563,14 +602,18 @@ func (v *screenerView) screen(status string) tea.Cmd {
 }
 
 func (v *screenerView) handleClearConfirmationKey(msg tea.KeyPressMsg) tea.Cmd {
-	if msg.Key().Code == tea.KeyEnter || msg.String() == "y" {
+	if msg.Key().Code == tea.KeyEscape {
+		v.confirmingClear = false
+		return nil
+	}
+	switch v.vc.keys.Action(tuikeymap.ContextScreenerConfirm, msg.String()) {
+	case tuikeymap.ActionScreenerConfirmClear:
 		v.confirmingClear = false
 		v.mutations++
 		return func() tea.Msg {
 			return screenerClearedMsg{err: v.vc.sdk.Clearances().Punt(v.vc.ctx)}
 		}
-	}
-	if msg.Key().Code == tea.KeyEscape || msg.String() == "n" || msg.String() == "q" {
+	case tuikeymap.ActionScreenerCancelClear:
 		v.confirmingClear = false
 	}
 	return nil

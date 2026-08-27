@@ -454,6 +454,33 @@ func TestScreenerOffersClearOnBothPanes(t *testing.T) {
 
 // --- Growing the queue ---
 
+func TestScreenerUsesSharedListNavigation(t *testing.T) {
+	view := newScreenerView(testVC())
+	view.vc.height = 16
+	rows := make([]screenerRow, 20)
+	for i := range rows {
+		rows[i] = screenerRow{id: int64(i + 1)}
+	}
+	view.pending.setRows(rows, "")
+	visible := view.visibleRows()
+
+	view.HandleContentKey(keyPress("pgdown"))
+	if view.pending.cursor != visible {
+		t.Errorf("page down cursor = %d, want %d", view.pending.cursor, visible)
+	}
+	view.HandleContentKey(keyPress("ctrl+d"))
+	if want := visible + max(visible/2, 1); view.pending.cursor != want {
+		t.Errorf("half page down cursor = %d, want %d", view.pending.cursor, want)
+	}
+	view.HandleContentKey(keyPress("g"))
+	if view.pending.cursor != 0 {
+		t.Errorf("top cursor = %d", view.pending.cursor)
+	}
+	if cmd := view.HandleContentKey(keyPress("G")); cmd != nil || view.pending.cursor != len(rows)-1 {
+		t.Errorf("loaded bottom = cursor:%d cmd:%v", view.pending.cursor, cmd != nil)
+	}
+}
+
 func TestScreenerGrowsTheQueueAsTheReaderScrolls(t *testing.T) {
 	var pages []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
