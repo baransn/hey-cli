@@ -1,6 +1,6 @@
 # Phase 7: Visible Message Prefetch
 
-[Previous: Local message cache](06-local-message-cache.md) · [Back to plan](PLAN.md)
+[Previous: Local message cache](06-local-message-cache.md) · [Next: TUI labels](08-tui-labels.md) · [Back to plan](PLAN.md)
 
 ## Prerequisite
 

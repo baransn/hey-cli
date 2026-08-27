@@ -18,7 +18,7 @@ Work is on:
 feature/tui-keybindings-navigation
 ```
 
-It is based on `feature/ghostty-mail-reader`. Phases 1–7 are complete, manually accepted, and committed:
+It is based on `feature/ghostty-mail-reader`. Phases 1–7 are complete, manually accepted, and committed; Phase 8 is planned:
 
 - configurable actions, global-only config, CLI tooling and doctor diagnostics;
 - less-like reader scrolling and internal search;
@@ -32,7 +32,8 @@ It is based on `feature/ghostty-mail-reader`. Phases 1–7 are complete, manuall
   account/source isolation and stable list mutation anchors.
 
 The cache handoff is in `06-local-message-cache.md`; the completed visible-row prefetch
-handoff is in `07-visible-message-prefetch.md`. Do not reintroduce literal TUI actions, source-scoped
+handoff is in `07-visible-message-prefetch.md`; the next label presentation and picker work
+is specified in `08-tui-labels.md`. Do not reintroduce literal TUI actions, source-scoped
 cache keys, unbounded cache I/O, or cache failures that turn a successful network read
 into lost mail.
 
@@ -45,6 +46,7 @@ into lost mail.
 5. [Remaining TUI contexts, documentation, reported mail bugs, and final hardening](05-complete-remapping-and-docs.md)
 6. [Local message cache](06-local-message-cache.md)
 7. [Visible message prefetch](07-visible-message-prefetch.md)
+8. [TUI label presentation and workflow](08-tui-labels.md)
 
 The phases are sequential. Do not run agents concurrently on adjacent phases because they touch the same routing and list models.
 
