@@ -17,7 +17,9 @@ import (
 type Posting struct {
 	ID                    int64
 	TopicID               int64
+	AccountID             int64
 	CreatedAt             time.Time
+	UpdatedAt             time.Time
 	Name                  string
 	Summary               string
 	AlternativeSenderName string
@@ -74,7 +76,9 @@ func NewPosting(posting generated.Posting) Posting {
 	return Posting{
 		ID:                    posting.Id,
 		TopicID:               TopicIDForPosting(posting),
+		AccountID:             posting.AccountId,
 		CreatedAt:             posting.CreatedAt,
+		UpdatedAt:             posting.UpdatedAt,
 		Name:                  terminal.SanitizeLine(posting.Name),
 		Summary:               terminal.SanitizeLine(posting.Summary),
 		AlternativeSenderName: terminal.SanitizeLine(posting.AlternativeSenderName),

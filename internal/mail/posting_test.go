@@ -9,11 +9,14 @@ import (
 
 func TestNewPostingKeepsWhatARowShows(t *testing.T) {
 	created := time.Date(2026, 8, 20, 23, 30, 0, 0, time.UTC)
+	updated := created.Add(time.Hour)
 
 	posting := NewPosting(generated.Posting{
 		Id:                    4471829,
+		AccountId:             9,
 		AppUrl:                "https://app.hey.com/topics/501",
 		CreatedAt:             created,
+		UpdatedAt:             updated,
 		Kind:                  "topic",
 		Name:                  "Kitchen remodel quote",
 		Summary:               "Here is the revised quote for the cabinets",
@@ -32,7 +35,7 @@ func TestNewPostingKeepsWhatARowShows(t *testing.T) {
 	if !posting.CreatedAt.Equal(created) {
 		t.Errorf("created at = %s, want %s", posting.CreatedAt, created)
 	}
-	if posting.ID != 4471829 || posting.TopicID != 501 || posting.Name != "Kitchen remodel quote" {
+	if posting.ID != 4471829 || posting.TopicID != 501 || posting.AccountID != 9 || !posting.UpdatedAt.Equal(updated) || posting.Name != "Kitchen remodel quote" {
 		t.Errorf("posting = %+v", posting)
 	}
 	// HEY's `bundled` means filed inside a bundle; only kind "bundle" makes a row one.

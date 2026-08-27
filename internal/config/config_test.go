@@ -5,7 +5,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -926,5 +928,206 @@ func TestMalformedTUIConfigIsolatedFromConfigValues(t *testing.T) {
 	}
 	if err := cfg.TUI.Error(); err == nil {
 		t.Fatal("deferred TUI parse error was not reported")
+	}
+}
+
+// --- Message cache ---
+
+func TestMessageCacheDefaults(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HEY_BASE_URL", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := cfg.MessageCache.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TTL != 30*24*time.Hour {
+		t.Errorf("TTL = %s, want 30 days", settings.TTL)
+	}
+	if settings.MaxBytes != 256<<20 {
+		t.Errorf("MaxBytes = %d, want %d", settings.MaxBytes, 256<<20)
+	}
+	if settings.Prefetch != "visible" {
+		t.Errorf("Prefetch = %q, want visible", settings.Prefetch)
+	}
+	if cfg.SourceOf("message_cache.ttl") != SourceDefault || cfg.SourceOf("message_cache.max_size") != SourceDefault || cfg.SourceOf("message_cache.prefetch") != SourceDefault {
+		t.Errorf("sources = ttl:%s max:%s prefetch:%s", cfg.SourceOf("message_cache.ttl"), cfg.SourceOf("message_cache.max_size"), cfg.SourceOf("message_cache.prefetch"))
+	}
+}
+
+func TestMessageCacheLoadsOnlyFromGlobalConfig(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("HEY_BASE_URL", "")
+	workspace := filepath.Join(tmp, "workspace")
+	if err := os.MkdirAll(filepath.Join(workspace, ".hey"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(workspace)
+	globalDir := filepath.Join(tmp, "config", configDirName)
+	if err := os.MkdirAll(globalDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(globalDir, configFile), []byte(`{"message_cache":{"ttl":"7d","max_size":"64MiB","prefetch":"off"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".hey", configFile), []byte(`{"message_cache":{"ttl":"1h","max_size":"0","prefetch":"visible"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := cfg.MessageCache.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TTL != 7*24*time.Hour || settings.MaxBytes != 64<<20 || settings.Prefetch != "off" {
+		t.Fatalf("local cache policy leaked into effective config: %+v", settings)
+	}
+	if cfg.SourceOf("message_cache.ttl") != SourceGlobal || cfg.SourceOf("message_cache.max_size") != SourceGlobal || cfg.SourceOf("message_cache.prefetch") != SourceGlobal {
+		t.Errorf("sources = ttl:%s max:%s prefetch:%s", cfg.SourceOf("message_cache.ttl"), cfg.SourceOf("message_cache.max_size"), cfg.SourceOf("message_cache.prefetch"))
+	}
+}
+
+func TestMalformedMessageCacheIsDeferred(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("HEY_BASE_URL", "")
+	dir := filepath.Join(tmp, configDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, configFile), []byte(`{"base_url":"https://custom.hey.com","message_cache":{"ttl":30,"max_size":"huge"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("ordinary config load failed: %v", err)
+	}
+	if cfg.BaseURL != "https://custom.hey.com" {
+		t.Errorf("BaseURL = %q", cfg.BaseURL)
+	}
+	if _, err := cfg.MessageCache.Settings(); err == nil || !strings.Contains(err.Error(), "invalid message cache configuration") {
+		t.Fatalf("deferred cache error = %v", err)
+	}
+	if err := cfg.SaveMessageCacheSetting("message_cache.max_size", "64MiB"); err != nil {
+		t.Fatalf("repair malformed cache config: %v", err)
+	}
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := reloaded.MessageCache.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TTL != 30*24*time.Hour || settings.MaxBytes != 64<<20 || settings.Prefetch != "visible" {
+		t.Errorf("repaired settings = %+v", settings)
+	}
+}
+
+func TestMessageCacheValidationAndDisabledPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		config       MessageCacheConfig
+		wantTTL      time.Duration
+		wantMax      int64
+		wantPrefetch string
+		wantErr      string
+	}{
+		{name: "days", config: MessageCacheConfig{TTL: "1.5d", MaxSize: "1GiB"}, wantTTL: 36 * time.Hour, wantMax: 1 << 30},
+		{name: "hours", config: MessageCacheConfig{TTL: "12h", MaxSize: "128KiB"}, wantTTL: 12 * time.Hour, wantMax: 128 << 10},
+		{name: "disabled", config: MessageCacheConfig{TTL: "30d", MaxSize: "0"}, wantTTL: 30 * 24 * time.Hour, wantMax: 0},
+		{name: "prefetch off", config: MessageCacheConfig{TTL: "30d", MaxSize: "1MiB", Prefetch: "off"}, wantTTL: 30 * 24 * time.Hour, wantMax: 1 << 20, wantPrefetch: "off"},
+		{name: "bad prefetch", config: MessageCacheConfig{TTL: "30d", MaxSize: "1MiB", Prefetch: "everything"}, wantErr: "use visible or off"},
+		{name: "zero ttl", config: MessageCacheConfig{TTL: "0", MaxSize: "1MiB"}, wantErr: "must be positive"},
+		{name: "empty ttl", config: MessageCacheConfig{TTL: "", MaxSize: "1MiB", ttlSet: true}, wantErr: "use a duration"},
+		{name: "too long", config: MessageCacheConfig{TTL: "366d", MaxSize: "1MiB"}, wantErr: "must not exceed"},
+		{name: "bad size unit", config: MessageCacheConfig{TTL: "30d", MaxSize: "256MB"}, wantErr: "256MiB"},
+		{name: "too large", config: MessageCacheConfig{TTL: "30d", MaxSize: "5GiB"}, wantErr: "up to 4GiB"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			settings, err := test.config.Settings()
+			if test.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+					t.Fatalf("error = %v, want %q", err, test.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantPrefetch := test.wantPrefetch
+			if wantPrefetch == "" {
+				wantPrefetch = "visible"
+			}
+			if settings.TTL != test.wantTTL || settings.MaxBytes != test.wantMax || settings.Prefetch != wantPrefetch {
+				t.Errorf("settings = %+v", settings)
+			}
+		})
+	}
+}
+
+func TestEmptyMessageCacheJSONValueIsInvalidRatherThanDefaulted(t *testing.T) {
+	var cacheConfig MessageCacheConfig
+	if err := json.Unmarshal([]byte(`{"ttl":"","max_size":""}`), &cacheConfig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cacheConfig.Settings(); err == nil {
+		t.Fatal("explicit empty cache values were treated as omitted defaults")
+	}
+}
+
+func TestEmptyMessageCachePrefetchIsInvalidRatherThanDefaulted(t *testing.T) {
+	var cacheConfig MessageCacheConfig
+	if err := json.Unmarshal([]byte(`{"prefetch":""}`), &cacheConfig); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cacheConfig.Settings(); err == nil || !strings.Contains(err.Error(), "use visible or off") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestSaveMessageCacheSettingPreservesUnknownKeys(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("HEY_BASE_URL", "")
+	dir := filepath.Join(tmp, configDirName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, configFile)
+	if err := os.WriteFile(path, []byte(`{"future":{"kept":true},"message_cache":{"ttl":"7d","max_size":"64MiB"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SaveMessageCacheSetting("message_cache.max_size", "0"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var future map[string]bool
+	if err := json.Unmarshal(raw["future"], &future); err != nil || !future["kept"] {
+		t.Errorf("unknown key was not preserved: %s (%v)", raw["future"], err)
+	}
+	var cacheConfig MessageCacheConfig
+	if err := json.Unmarshal(raw["message_cache"], &cacheConfig); err != nil {
+		t.Fatal(err)
+	}
+	if cacheConfig.TTL != "7d" || cacheConfig.MaxSize != "0" || cacheConfig.Prefetch != "visible" {
+		t.Errorf("saved cache = %+v", cacheConfig)
 	}
 }

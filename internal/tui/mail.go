@@ -94,6 +94,7 @@ type topicLoadedMsg struct {
 	requestID   uint64
 	boxID       int64
 	topicID     int64
+	topic       *generated.Topic
 	postingID   int64
 	title       string
 	entries     []mail.Entry
@@ -104,6 +105,11 @@ type topicLoadedMsg struct {
 	notice   string
 	complete bool
 	err      error
+}
+
+type topicImagesLoadedMsg struct {
+	topicID int64
+	images  [][]byte
 }
 
 type searchResultsLoadedMsg struct {
@@ -177,6 +183,8 @@ const (
 	moreRequestAutomatic
 	moreRequestLoadedBottom
 	moreRequestJump
+	moreRequestUnseenReturn
+	moreRequestCoverDiscovery
 )
 
 type attachmentSavedMsg struct {
@@ -253,6 +261,15 @@ type unseenRequest struct {
 	postingID  int64
 }
 
+type threadReturnPlace struct {
+	sourceID           int64
+	sourceKind         mail.Kind
+	openedPostingID    int64
+	anchorPostingID    int64
+	fallback           int
+	afterAutomaticSeen bool
+}
+
 // screenerCountLoadedMsg is the Screener's count read again, and with it the signed
 // stream name HEY serves alongside it. Carrying the name is what lets a closed stream be
 // opened again: this read is reachable from ctrl+r and from the doorbell, and the read
@@ -307,26 +324,29 @@ type mailView struct {
 	boxes    []mail.Source
 	boxIndex int
 
-	postingPaging    listPaging
-	postingList      contentList
-	topicViewport    viewport.Model
-	topicContent     string
-	topicID          int64
-	topicPostingID   int64
-	topicName        string
-	topicFolders     []mail.Folder
-	entries          []mail.Entry
-	attachments      []messageAttachment
-	attachmentCursor int
-	imageContent     string
-	entryOffsets     []int // line where each message starts in the thread content
-	inThread         bool
-	threadNotice     string // what the open thread's read did not get; stays until the thread is left
-	contentHeight    int    // the rows the section has, which the thread's notices and viewport share
-	readerDocument   readerDocument
-	readerQuery      string
-	readerMatches    []readerMatch
-	readerMatchIndex int
+	postingPaging            listPaging
+	postingList              contentList
+	topicViewport            viewport.Model
+	topicContent             string
+	topicID                  int64
+	topicPostingID           int64
+	topicName                string
+	topicFolders             []mail.Folder
+	openedThreadReturnPlace  threadReturnPlace
+	pendingUnseenReturnPlace threadReturnPlace
+	unseenReturnPages        int
+	entries                  []mail.Entry
+	attachments              []messageAttachment
+	attachmentCursor         int
+	imageContent             string
+	entryOffsets             []int // line where each message starts in the thread content
+	inThread                 bool
+	threadNotice             string // what the open thread's read did not get; stays until the thread is left
+	contentHeight            int    // the rows the section has, which the thread's notices and viewport share
+	readerDocument           readerDocument
+	readerQuery              string
+	readerMatches            []readerMatch
+	readerMatchIndex         int
 
 	modal                  modal                          // the form or picker over the list, and the only one there can be
 	jump                   listJump                       // the bounded index fetch, which captures input until it lands or stops
@@ -360,18 +380,20 @@ type mailView struct {
 	sourceRequestID        uint64
 	folderDiscoveryErr     string
 	collectionDiscoveryErr string
+	prefetch               visibleMessagePrefetch
 
-	liveRequestID    uint64             // identifies the only live re-read allowed to update the list
-	liveRefreshDue   bool               // a re-read is already on its way
-	liveUpdatesOver  bool               // the changes stream closed, so the list is a snapshot again
-	moreRequestID    uint64             // identifies the only page-below read allowed to grow the list
-	moreReason       moreRequestReason  // why that page was requested; G must stop after exactly one
-	moreCancel       context.CancelFunc // cancels that read when a jump or source switch invalidates it
-	searchMoreID     uint64             // the same, for the search results
-	searchMoreReason moreRequestReason
-	searchMoreCancel context.CancelFunc
-	bundleMoreID     uint64 // the same, for an open bundle's threads
-	seenMoreID       uint64 // the same, for the Previously Seen screen
+	liveRequestID       uint64             // identifies the only live re-read allowed to update the list
+	liveRefreshDue      bool               // a re-read is already on its way
+	liveUpdatesOver     bool               // the changes stream closed, so the list is a snapshot again
+	moreRequestID       uint64             // identifies the only page-below read allowed to grow the list
+	moreReason          moreRequestReason  // why that page was requested; G must stop after exactly one
+	moreCancel          context.CancelFunc // cancels that read when a jump or source switch invalidates it
+	coverDiscoveryPages int                // bounded pages read ahead to find the covered Previously Seen fold
+	searchMoreID        uint64             // the same, for the search results
+	searchMoreReason    moreRequestReason
+	searchMoreCancel    context.CancelFunc
+	bundleMoreID        uint64 // the same, for an open bundle's threads
+	seenMoreID          uint64 // the same, for the Previously Seen screen
 }
 
 func newMailView(vc *viewContext) *mailView {
@@ -382,6 +404,7 @@ func newMailView(vc *viewContext) *mailView {
 		bundleList:    contentList{hideSeenState: true},
 		seenList:      contentList{hideSeenState: true},
 	}
+	view.prefetch = newVisibleMessagePrefetch(vc)
 	if vc.loadCover != nil {
 		view.cover = parseCoverPreset(vc.loadCover())
 	}
@@ -400,6 +423,19 @@ func (v *mailView) Init() tea.Cmd {
 
 func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case visiblePrefetchDueMsg:
+		if msg.generation != v.prefetch.generation {
+			return nil, true
+		}
+		v.prefetch.debouncing = false
+		if current := v.visiblePrefetchTargets(); !slices.Equal(current, v.prefetch.targets) {
+			return v.scheduleVisiblePrefetch(), true
+		}
+		return v.startNextVisiblePrefetchBatch(), true
+
+	case visiblePrefetchBatchMsg:
+		return v.finishVisiblePrefetchBatch(msg), true
+
 	case mailSourcesLoadedMsg:
 		if msg.requestID != v.sourceRequestID {
 			return nil, true
@@ -462,7 +498,17 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.postingList.setPostings(msg.postings)
 		}
 		v.postingPaging.read(postingIDs(msg.postings), msg.nextPage)
-		return v.loadMorePostings(), true
+		if v.pendingUnseenReturnPlace.openedPostingID != 0 {
+			return v.continueUnseenReturnRestore(), true
+		}
+		v.coverDiscoveryPages = 1
+		if v.needsCoverDiscovery() {
+			v.postingList.coverSearching = true
+			v.postingList.settleCover()
+			return v.loadOneMorePostings(moreRequestCoverDiscovery), true
+		}
+		v.coverDiscoveryPages = 0
+		return tea.Batch(v.loadMorePostings(), v.scheduleVisiblePrefetch()), true
 
 	case postingsAppendedMsg:
 		if msg.requestID != v.moreRequestID || msg.boxID != v.currentBoxID() || msg.sourceKind != v.currentSourceKind() {
@@ -476,6 +522,12 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			if reason == moreRequestJump {
 				v.failJump(msg.err)
 			} else {
+				if reason == moreRequestUnseenReturn {
+					v.clearUnseenReturnRestore()
+				}
+				if reason == moreRequestCoverDiscovery {
+					v.finishCoverDiscovery()
+				}
 				v.noteFailure("Could not load more mail", msg.err)
 			}
 			return nil, true
@@ -486,10 +538,22 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.jump.pages++
 			return v.continueJump(), true
 		}
-		if reason == moreRequestLoadedBottom {
-			return nil, true
+		if reason == moreRequestUnseenReturn {
+			v.unseenReturnPages++
+			return v.continueUnseenReturnRestore(), true
 		}
-		return v.loadMorePostings(), true
+		if reason == moreRequestCoverDiscovery {
+			v.coverDiscoveryPages++
+			if v.needsCoverDiscovery() && v.coverDiscoveryPages < maxJumpPages {
+				return v.loadOneMorePostings(moreRequestCoverDiscovery), true
+			}
+			v.finishCoverDiscovery()
+			return v.scheduleVisiblePrefetch(), true
+		}
+		if reason == moreRequestLoadedBottom {
+			return v.scheduleVisiblePrefetch(), true
+		}
+		return tea.Batch(v.loadMorePostings(), v.scheduleVisiblePrefetch()), true
 
 	case mailRefreshDueMsg:
 		return v.refreshBox(msg.boxID), true
@@ -508,7 +572,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		v.postingList.refreshHead(msg.postings, v.postingPaging.headIDs)
 		v.postingPaging.refreshed(postingIDs(msg.postings), msg.nextPage)
-		return nil, true
+		return v.scheduleVisiblePrefetch(), true
 
 	case searchResultsLoadedMsg:
 		if cmd, ok := v.requests.settle(newRequestResult(msg.requestID, msg.err)); !ok {
@@ -519,7 +583,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		v.searchNextPage = msg.nextPage
 		v.searchLoadingMore = false
 		v.replaceListFromState(&v.searchList, searchListStateKey(msg.query), msg.postings)
-		return v.loadMoreSearchResults(), true
+		return tea.Batch(v.loadMoreSearchResults(), v.scheduleVisiblePrefetch()), true
 
 	case searchResultsAppendedMsg:
 		if msg.requestID != v.searchMoreID || !v.searchActive || msg.query != v.searchQuery {
@@ -548,9 +612,9 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			return v.continueJump(), true
 		}
 		if reason == moreRequestLoadedBottom {
-			return nil, true
+			return v.scheduleVisiblePrefetch(), true
 		}
-		return v.loadMoreSearchResults(), true
+		return tea.Batch(v.loadMoreSearchResults(), v.scheduleVisiblePrefetch()), true
 
 	case bundleLoadedMsg:
 		if msg.boxID != v.currentBoxID() {
@@ -627,42 +691,18 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.noteFailure("Could not open thread", msg.err)
 			return nil, true
 		}
-		v.inThread = true
-		v.clearReaderSearch()
-		v.topicID = msg.topicID
-		v.topicPostingID = msg.postingID
-		v.topicName = msg.title
-		v.topicFolders = nil
-		if posting := v.openedPosting(msg.postingID); posting != nil {
-			v.topicFolders = append([]mail.Folder(nil), posting.Folders...)
-		}
-		v.entries = msg.entries
-		v.attachments = msg.attachments
-		v.attachmentCursor = 0
-		v.threadNotice = msg.notice
-		v.fitThreadViewport()
-		var imageContent strings.Builder
-		var uploadCmds []tea.Cmd
-		for _, imgData := range msg.images {
-			rendered := v.vc.imageRenderer.render(imgData, nextImageID(), v.vc.width-4)
-			if rendered.content != "" {
-				imageContent.WriteString("\n\n")
-				imageContent.WriteString(rendered.content)
-			}
-			if rendered.raw != "" {
-				uploadCmds = append(uploadCmds, tea.Raw(rendered.raw))
+		if msg.topic != nil {
+			if posting := v.openedPosting(msg.postingID); posting != nil && posting.TopicID == msg.topicID {
+				v.storeHydratedPrefetchedTopic(prefetchFingerprintFor(*posting), *msg.topic, msg.entries, msg.attachments)
 			}
 		}
-		v.imageContent = imageContent.String()
-		v.rebuildTopicContent()
-		v.topicViewport.GotoTop()
-		// A thread read only in part is not marked seen by being opened: the reader has
-		// not had all of it, and seen would slide it under the Imbox's cover. The seen
-		// key is there for a thread they are done with anyway.
-		if msg.complete {
-			uploadCmds = append(uploadCmds, v.markPostingSeen(msg.boxID, msg.postingID))
+		return v.openLoadedTopic(msg), true
+
+	case topicImagesLoadedMsg:
+		if !v.inThread || msg.topicID != v.topicID {
+			return nil, true
 		}
-		return tea.Batch(uploadCmds...), true
+		return v.appendTopicImages(msg.images), true
 
 	case replyContextLoadedMsg:
 		if msg.boxID != v.currentBoxID() {
@@ -818,10 +858,14 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		if msg.err != nil {
 			return func() tea.Msg { return errMsg{msg.err} }, true
 		}
-		if msg.returnToImbox {
-			return v.returnToImbox(), true
-		}
 		done := notify(msg.action)
+		returnToCurrentImbox := msg.returnToImbox && !v.searchActive && v.showsImbox()
+		if msg.returnToImbox && !returnToCurrentImbox {
+			return tea.Batch(done, v.returnToImbox()), true
+		}
+		if returnToCurrentImbox {
+			v.restoreThreadReturnPlace(msg.postingID)
+		}
 		idx := v.postingIndex(msg.postingID)
 		if idx >= 0 {
 			switch msg.effect {
@@ -838,6 +882,11 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 				v.postingList.postings[idx].Muted = false
 			}
 		}
+		if returnToCurrentImbox {
+			v.ExitThread()
+			v.saveCurrentListState()
+			return tea.Batch(done, v.loadMorePostingsAfterNavigation(), v.scheduleVisiblePrefetch()), true
+		}
 		if v.requests.kind == mailRequestPostings {
 			if source := v.currentSource(); source != nil {
 				return tea.Batch(done, v.requestPostings(*source)), true
@@ -845,7 +894,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		// A thread leaving the list can uncover the bottom of it, so what is below comes up
 		// to fill the gap rather than leaving a short list with more waiting behind it.
-		return tea.Batch(done, v.loadMorePostings()), true
+		return tea.Batch(done, v.loadMorePostings(), v.scheduleVisiblePrefetch()), true
 
 	case postingsActionDoneMsg:
 		v.finishMutation()
@@ -862,6 +911,8 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			v.postingList.removeIDs(msg.postingIDs)
 		case postingActionSeen:
 			v.postingList.markSeenIDs(msg.postingIDs)
+		case postingActionUnseen:
+			v.postingList.markUnseenIDs(msg.postingIDs)
 		case postingActionIgnore:
 			v.postingList.setMutedIDs(msg.postingIDs, true)
 		case postingActionStopIgnoring:
@@ -869,7 +920,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		v.postingList.clearSelected()
 		v.notice = fmt.Sprintf("%d selected %s %s", len(msg.postingIDs), tuiThreadNoun(len(msg.postingIDs)), msg.action)
-		return v.loadMorePostings(), true
+		return tea.Batch(v.loadMorePostings(), v.scheduleVisiblePrefetch()), true
 
 	case postingsSeenMsg:
 		v.finishMutation()
@@ -883,7 +934,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		v.postingList.markSeenIDs(msg.postingIDs)
 		v.postingList.clearSelected()
 		v.notice = fmt.Sprintf("%d selected %s marked as seen", len(msg.postingIDs), tuiThreadNoun(len(msg.postingIDs)))
-		return v.loadMorePostings(), true
+		return tea.Batch(v.loadMorePostings(), v.scheduleVisiblePrefetch()), true
 
 	case postingSeenMsg:
 		v.finishMutation()
@@ -896,6 +947,9 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			}
 		}
 		if msg.err != nil {
+			if v.openedThreadReturnPlace.openedPostingID == msg.postingID {
+				v.openedThreadReturnPlace.afterAutomaticSeen = false
+			}
 			v.noteFailure("Could not mark thread as seen", msg.err)
 			return unseenCmd, true
 		}
@@ -904,7 +958,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 				v.postingList.markSeen(idx)
 			}
 		}
-		return unseenCmd, true
+		return tea.Batch(unseenCmd, v.scheduleVisiblePrefetch()), true
 
 	case postingUnseenMsg:
 		v.finishMutation()
@@ -914,6 +968,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		if msg.boxID != v.currentBoxID() || msg.sourceKind != v.currentSourceKind() {
 			return nil, true
 		}
+		v.restoreUnseenReturnPlace(msg.postingID)
 		return v.returnToImbox(), true
 
 	case folderCreatedMsg:
@@ -953,7 +1008,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			picker.reconciled(v.boxes, created)
 		}
 		v.notice = "Created label " + terminal.SanitizeLine(created.Name)
-		return nil, true
+		return v.scheduleVisiblePrefetch(), true
 
 	case folderChangesDoneMsg:
 		v.finishMutation()
@@ -987,7 +1042,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 				return v.requestPostings(*source), true
 			}
 		}
-		return nil, true
+		return v.scheduleVisiblePrefetch(), true
 
 	case collectionActionDoneMsg:
 		v.finishMutation()
@@ -1023,7 +1078,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 				return tea.Batch(done, v.requestPostings(*source)), true
 			}
 		}
-		return done, true
+		return tea.Batch(done, v.scheduleVisiblePrefetch()), true
 	}
 
 	// Cursor blinks and other component messages go to the open modal. A form owns
@@ -1111,6 +1166,7 @@ func (v *mailView) listView() string {
 
 // openModal puts a form or a picker over the list, sized to the screen it opens on.
 func (v *mailView) openModal(open modal) {
+	v.stopVisiblePrefetch()
 	v.modal = open
 	open.resize(v.vc.width, v.vc.height)
 }
@@ -1122,6 +1178,13 @@ func (v *mailView) listHeader() string {
 	var lines []string
 	if v.notice != "" {
 		lines = append(lines, v.vc.styles.title.Render(v.notice))
+	}
+	if v.liveUpdatesOver && !isOrganizedMailSource(v.currentSourceKind()) {
+		message := "Not live any more"
+		if key := v.vc.keys.Primary(tuikeymap.ActionMailListReload); key != "" {
+			message += " — press " + key + " to reload"
+		}
+		lines = append(lines, v.vc.styles.title.Render(message))
 	}
 	if hint := v.screenerHint(); hint != "" {
 		lines = append(lines, centerText(v.vc.styles.pill.Render(hint), v.vc.width), "")
@@ -1518,7 +1581,11 @@ func (v *mailView) SubnavRight() tea.Cmd {
 	return nil
 }
 
-func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
+func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
+	defer func() { cmd = tea.Batch(cmd, v.scheduleVisiblePrefetch()) }()
+	if !v.inThread {
+		v.cancelUnseenReturnRestore()
+	}
 	v.notice = ""
 	v.jumpStatus = ""
 	v.jumpStatusTarget = 0
@@ -1725,9 +1792,14 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	case tuikeymap.ActionMailListCollections:
 		return v.startCollectionPicker()
 	case tuikeymap.ActionMailListPeekCover:
+		if v.postingList.coverSearching {
+			v.notice = "Still finding Previously Seen…"
+			break
+		}
+		v.cancelCoverDiscovery()
 		v.postingList.toggleCoverPeek()
 	case tuikeymap.ActionMailListCoverArt:
-		return v.startCoverPicker()
+		v.startCoverPicker()
 	case tuikeymap.ActionMailListReload:
 		return v.reloadPostings()
 	default:
@@ -1785,8 +1857,15 @@ func (v *mailView) Status() string {
 	status := fmt.Sprintf("%d/%d", current, list.visibleCount())
 	if v.jump.active {
 		status = fmt.Sprintf("%d/%d · loading jump…", list.visibleCount(), v.jump.target)
+	} else if v.pendingUnseenReturnPlace.openedPostingID != 0 {
+		status += " · restoring place…"
+	} else if v.moreReason == moreRequestCoverDiscovery {
+		status += " · finding Previously Seen…"
 	} else if loadingMore {
 		status += " · loading more…"
+	}
+	if v.prefetch.active {
+		status += " · prefetching…"
 	}
 	if v.jumpStatus != "" {
 		if v.jumpStatusTarget > 0 {
@@ -1824,10 +1903,17 @@ func (v *mailView) ExitDetail(back bool) {
 
 func (v *mailView) ExitThread() {
 	if (v.searchActive || v.bundleActive || v.seenActive) && !v.inThread && (v.requests.kind == mailRequestTopic || v.requests.kind == mailRequestSearch) {
+		v.openedThreadReturnPlace = threadReturnPlace{}
 		v.requests.cancel()
 		return
 	}
 	if v.inThread {
+		place := v.openedThreadReturnPlace
+		if place.openedPostingID == v.openThreadPostingID() && place.afterAutomaticSeen {
+			v.restoreThreadReturnPlace(place.openedPostingID)
+		} else {
+			v.openedThreadReturnPlace = threadReturnPlace{}
+		}
 		v.inThread = false
 		v.threadNotice = ""
 		v.modal = nil
@@ -1835,6 +1921,7 @@ func (v *mailView) ExitThread() {
 		v.requests.cancel()
 		return
 	}
+	v.openedThreadReturnPlace = threadReturnPlace{}
 	if v.bundleActive {
 		v.clearBundle()
 		v.requests.cancel()
@@ -2035,6 +2122,7 @@ func (v *mailView) switchBox(index int) tea.Cmd {
 		}
 		return nil
 	}
+	v.cancelUnseenReturnRestore()
 	v.saveCurrentListState()
 	v.inThread = false
 	v.threadNotice = ""
@@ -2151,11 +2239,13 @@ func (v *mailView) acceptsPostingsLoaded(msg postingsLoadedMsg) bool {
 // downwards from it, so a read the user asked for is also what puts the list back to the
 // depth it opens at.
 func (v *mailView) requestPostings(source mail.Source) tea.Cmd {
+	v.stopVisiblePrefetch()
 	v.saveCurrentListState()
 	if v.jump.active {
 		v.cancelJump()
 	}
 	v.stopMorePostingsRequest()
+	v.finishCoverDiscovery()
 	v.postingPaging.reset()
 	v.moreRequestID++
 	v.moreReason = moreRequestNone
@@ -2210,6 +2300,28 @@ func (v *mailView) loadLoadedBottomPage(search bool) tea.Cmd {
 		return v.loadOneMoreSearchResults(moreRequestLoadedBottom)
 	}
 	return v.loadOneMorePostings(moreRequestLoadedBottom)
+}
+
+func (v *mailView) needsCoverDiscovery() bool {
+	return v.showsImbox() && v.cover != coverNone && !v.postingList.coverPeeked &&
+		v.postingList.firstPreviouslySeen() < 0 && v.postingPaging.hasMore()
+}
+
+func (v *mailView) finishCoverDiscovery() {
+	v.coverDiscoveryPages = 0
+	v.postingList.coverSearching = false
+	v.postingList.settleCover()
+}
+
+func (v *mailView) cancelCoverDiscovery() {
+	v.finishCoverDiscovery()
+	if v.moreReason != moreRequestCoverDiscovery {
+		return
+	}
+	v.stopMorePostingsRequest()
+	v.moreRequestID++
+	v.moreReason = moreRequestNone
+	v.postingPaging.loading = false
 }
 
 func (v *mailView) loadOneMorePostings(reason moreRequestReason) tea.Cmd {
@@ -2313,6 +2425,7 @@ func (v *mailView) startSearch() tea.Cmd {
 // requestSearch runs a search from its first page. Results grow downwards from there, the
 // same way a box does.
 func (v *mailView) requestSearch(query string) tea.Cmd {
+	v.stopVisiblePrefetch()
 	v.saveCurrentListState()
 	if v.jump.active {
 		v.cancelJump()
@@ -2431,8 +2544,165 @@ func (v *mailView) loadMoreSeenPostings() tea.Cmd {
 }
 
 func (v *mailView) requestTopic(boxID, topicID, postingID int64, title string) tea.Cmd {
+	v.captureThreadReturnPlace(postingID)
+	var warm *warmPrefetchedTopic
+	if posting := v.openedPosting(postingID); posting != nil && posting.TopicID == topicID {
+		warm = v.warmPrefetchFor(*posting)
+	}
+	v.stopVisiblePrefetch()
+	if warm != nil && warm.hydrated {
+		openCmd := v.openLoadedTopic(topicLoadedMsg{
+			boxID: boxID, topicID: topicID, topic: &warm.topic, postingID: postingID, title: title,
+			entries: slices.Clone(warm.entries), attachments: slices.Clone(warm.attachments), complete: true,
+		})
+		return tea.Batch(openCmd, v.fetchTopicImages(v.vc.ctx, topicID, warm.entries))
+	}
 	requestID, ctx := v.requests.begin(v.vc.ctx, mailRequestTopic)
 	return v.fetchTopic(ctx, requestID, boxID, topicID, postingID, title)
+}
+
+func (v *mailView) openLoadedTopic(msg topicLoadedMsg) tea.Cmd {
+	v.inThread = true
+	v.clearReaderSearch()
+	v.topicID = msg.topicID
+	v.topicPostingID = msg.postingID
+	v.topicName = msg.title
+	v.topicFolders = nil
+	if posting := v.openedPosting(msg.postingID); posting != nil {
+		v.topicFolders = slices.Clone(posting.Folders)
+	}
+	v.entries = msg.entries
+	v.attachments = msg.attachments
+	v.attachmentCursor = 0
+	v.threadNotice = msg.notice
+	v.fitThreadViewport()
+	v.imageContent = ""
+	v.rebuildTopicContent()
+	v.topicViewport.GotoTop()
+	markSeen := tea.Cmd(nil)
+	if msg.complete {
+		markSeen = v.markPostingSeen(msg.boxID, msg.postingID)
+	}
+	return tea.Batch(v.appendTopicImages(msg.images), markSeen)
+}
+
+func (v *mailView) appendTopicImages(images [][]byte) tea.Cmd {
+	var imageContent strings.Builder
+	var uploadCmds []tea.Cmd
+	for _, imgData := range images {
+		rendered := v.vc.imageRenderer.render(imgData, nextImageID(), v.vc.width-4)
+		if rendered.content != "" {
+			imageContent.WriteString("\n\n")
+			imageContent.WriteString(rendered.content)
+		}
+		if rendered.raw != "" {
+			uploadCmds = append(uploadCmds, tea.Raw(rendered.raw))
+		}
+	}
+	if imageContent.Len() > 0 {
+		v.imageContent += imageContent.String()
+		v.rebuildTopicContent()
+	}
+	return tea.Batch(uploadCmds...)
+}
+
+func (v *mailView) fetchTopicImages(ctx context.Context, topicID int64, entries []mail.Entry) tea.Cmd {
+	if v.vc.imageRenderer.protocol() != imageProtocolKitty || v.vc.imageFetcher == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		imageURLs := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			imageURLs = append(imageURLs, extractImageURLs(entry.BodyHTML)...)
+		}
+		images := newImageBudget().fetchImages(ctx, v.vc.imageFetcher, imageURLs)
+		return topicImagesLoadedMsg{topicID: topicID, images: images}
+	}
+}
+
+func (v *mailView) captureThreadReturnPlace(postingID int64) {
+	v.openedThreadReturnPlace = threadReturnPlace{}
+	if v.searchActive || !v.showsImbox() {
+		return
+	}
+	selected := v.postingList.selectedPosting()
+	if selected == nil || selected.ID != postingID {
+		return
+	}
+	position := v.postingList.cursor
+	fallback := position
+	anchor := v.postingList.visiblePosting(position + 1)
+	if anchor == nil {
+		anchor = v.postingList.visiblePosting(position - 1)
+		fallback = max(position-1, 0)
+	}
+	anchorID := int64(0)
+	if anchor != nil {
+		anchorID = anchor.ID
+	}
+	v.openedThreadReturnPlace = threadReturnPlace{
+		sourceID: v.currentBoxID(), sourceKind: v.currentSourceKind(), openedPostingID: postingID,
+		anchorPostingID: anchorID, fallback: fallback, afterAutomaticSeen: !selected.Seen && !selected.BubbledUp,
+	}
+}
+
+func (v *mailView) restoreThreadReturnPlace(postingID int64) (threadReturnPlace, bool) {
+	place := v.openedThreadReturnPlace
+	v.openedThreadReturnPlace = threadReturnPlace{}
+	if place.openedPostingID != postingID || place.sourceID != v.currentBoxID() || place.sourceKind != v.currentSourceKind() || !v.showsImbox() {
+		return threadReturnPlace{}, false
+	}
+	v.postingList.restoreCursor(place.anchorPostingID, place.fallback)
+	return place, true
+}
+
+func (v *mailView) restoreUnseenReturnPlace(postingID int64) {
+	place, ok := v.restoreThreadReturnPlace(postingID)
+	if ok && place.anchorPostingID != 0 {
+		v.pendingUnseenReturnPlace = place
+		v.unseenReturnPages = 1 // the top page requested by returnToImbox
+	}
+}
+
+func (v *mailView) continueUnseenReturnRestore() tea.Cmd {
+	place := v.pendingUnseenReturnPlace
+	if place.openedPostingID == 0 {
+		return nil
+	}
+	if place.sourceID != v.currentBoxID() || place.sourceKind != v.currentSourceKind() {
+		v.clearUnseenReturnRestore()
+		return v.scheduleVisiblePrefetch()
+	}
+	for position := range v.postingList.visibleCount() {
+		if posting := v.postingList.visiblePosting(position); posting != nil && posting.ID == place.anchorPostingID {
+			v.postingList.moveToVisible(position)
+			v.clearUnseenReturnRestore()
+			return v.scheduleVisiblePrefetch()
+		}
+	}
+	if !v.postingPaging.hasMore() || v.unseenReturnPages >= maxJumpPages {
+		v.clearUnseenReturnRestore()
+		return v.scheduleVisiblePrefetch()
+	}
+	return v.loadOneMorePostings(moreRequestUnseenReturn)
+}
+
+func (v *mailView) clearUnseenReturnRestore() {
+	v.pendingUnseenReturnPlace = threadReturnPlace{}
+	v.unseenReturnPages = 0
+}
+
+func (v *mailView) cancelUnseenReturnRestore() {
+	if v.pendingUnseenReturnPlace.openedPostingID == 0 {
+		return
+	}
+	v.clearUnseenReturnRestore()
+	if v.moreReason == moreRequestUnseenReturn {
+		v.stopMorePostingsRequest()
+		v.moreRequestID++
+		v.moreReason = moreRequestNone
+		v.postingPaging.loading = false
+	}
 }
 
 func (v *mailView) postingIndex(postingID int64) int {
@@ -2449,18 +2719,7 @@ func postingIndexIn(postings []mail.Posting, postingID int64) int {
 }
 
 func (v *mailView) removePostingAt(rawIndex int) {
-	if rawIndex < 0 || rawIndex >= len(v.postingList.postings) {
-		return
-	}
-	fallback := v.postingList.cursor
-	selectedID := int64(0)
-	if selected := v.postingList.selectedPosting(); selected != nil {
-		selectedID = selected.ID
-	}
-	v.postingList.postings = append(v.postingList.postings[:rawIndex], v.postingList.postings[rawIndex+1:]...)
-	v.postingList.rebuildProjection(selectedID, selectedID != 0, fallback)
-	v.postingList.keepSelected()
-	v.postingList.dropCoveredSelection()
+	v.postingList.removeAt(rawIndex)
 }
 
 func (v *mailView) moveAttachmentCursor(delta int) {
@@ -2768,13 +3027,12 @@ func (v *mailView) startMove() {
 
 // startCoverPicker opens the cover picker. Only the Imbox can be covered, which
 // is haystack's rule, so anywhere else the key says why rather than doing nothing.
-func (v *mailView) startCoverPicker() tea.Cmd {
+func (v *mailView) startCoverPicker() {
 	if !v.showsImbox() {
 		v.notice = "Only the Imbox can be covered"
-		return nil
+		return
 	}
 	v.openModal(newCoverPicker(v.cover))
-	return nil
 }
 
 // applyCover puts the chosen art over Previously Seen and remembers it. The cover is
@@ -2967,6 +3225,7 @@ func (v *mailView) applyFolderChange(change folderChange) {
 	for _, postingID := range change.postingIDs {
 		postingIDs[postingID] = struct{}{}
 	}
+	anchor := list.mutationAnchor(postingIDs)
 	for rawIndex := range list.postings {
 		posting := &list.postings[rawIndex]
 		if _, ok := postingIDs[posting.ID]; !ok {
@@ -2974,8 +3233,7 @@ func (v *mailView) applyFolderChange(change folderChange) {
 		}
 		posting.Folders = foldersAfterChange(posting.Folders, change)
 	}
-	list.keepSelected()
-	list.settleCover()
+	list.restoreMutationAnchor(anchor)
 	if v.inThread {
 		if _, ok := postingIDs[v.topicPostingID]; ok {
 			v.setTopicFolders(foldersAfterChange(v.topicFolders, change))
@@ -2984,7 +3242,7 @@ func (v *mailView) applyFolderChange(change folderChange) {
 }
 
 func foldersAfterChange(folders []mail.Folder, change folderChange) []mail.Folder {
-	folders = append([]mail.Folder(nil), folders...)
+	folders = slices.Clone(folders)
 	switch change.kind {
 	case folderChangeAdd:
 		for _, folder := range folders {
@@ -3066,6 +3324,10 @@ func (v *mailView) updatePostingCollection(index int, collection mail.Collection
 }
 
 func updatePostingCollection(list *contentList, index int, collection mail.Collection, added bool) {
+	if index < 0 || index >= len(list.postings) {
+		return
+	}
+	anchor := list.mutationAnchor(map[int64]struct{}{list.postings[index].ID: {}})
 	memberships := list.postings[index].Collections
 	for i, membership := range memberships {
 		if membership.ID != collection.ID {
@@ -3073,13 +3335,13 @@ func updatePostingCollection(list *contentList, index int, collection mail.Colle
 		}
 		if !added {
 			list.postings[index].Collections = append(memberships[:i], memberships[i+1:]...)
-			list.rebuildProjectionPreservingCursor()
+			list.restoreMutationAnchor(anchor)
 		}
 		return
 	}
 	if added {
 		list.postings[index].Collections = append(memberships, collection)
-		list.rebuildProjectionPreservingCursor()
+		list.restoreMutationAnchor(anchor)
 	}
 }
 
@@ -3311,8 +3573,10 @@ func searchMatchToPosting(match generated.SearchMatch) mail.Posting {
 	posting := mail.Posting{
 		ID:        match.PostingId,
 		TopicID:   match.Topic.Id,
+		AccountID: match.Topic.AccountId,
 		Name:      terminal.SanitizeLine(match.Topic.Name),
 		CreatedAt: match.Topic.UpdatedAt,
+		UpdatedAt: match.Topic.UpdatedAt,
 		Creator: mail.Contact{
 			ID:           match.Topic.Creator.Id,
 			Name:         terminal.SanitizeLine(match.Topic.Creator.Name),
@@ -3563,13 +3827,50 @@ var tuiThreadLimits = func() threadload.Limits {
 	return limits
 }()
 
+type tuiCachedThreadSource struct {
+	threadload.Source
+	view      *mailView
+	accountID int64
+}
+
+func (s tuiCachedThreadSource) Message(ctx context.Context, entryID int64) (*generated.Message, error) {
+	fetch := func(ctx context.Context) (*generated.Message, error) {
+		return s.Source.Message(ctx, entryID)
+	}
+	message, _, err := s.view.vc.messageReader.Message(ctx, s.accountID, entryID, fetch)
+	return message, err
+}
+
+func (v *mailView) threadSource(ctx context.Context, topicID int64) (threadload.Source, error) {
+	source := threadload.NewSDKSource(v.vc.sdk)
+	if v.vc.messageReader == nil {
+		return source, nil
+	}
+	accountID, scoped := v.vc.sdk.AccountID()
+	if !scoped || accountID <= 0 {
+		topic, err := v.vc.sdk.Topics().Get(ctx, topicID)
+		if err != nil {
+			return nil, err
+		}
+		if topic == nil || topic.AccountId <= 0 {
+			return nil, fmt.Errorf("topic %d did not identify its mail account", topicID)
+		}
+		accountID = topic.AccountId
+	}
+	return tuiCachedThreadSource{Source: source, view: v, accountID: accountID}, nil
+}
+
 // fetchTopic reads a whole thread through threadload — every page of the index, every
 // body within the limits — and then its inline images within the image budget. A
 // thread read only in part is shown with a notice rather than refused: the reader is
 // looking at it, and can see what is missing.
 func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topicID, postingID int64, title string) tea.Cmd {
 	return func() tea.Msg {
-		thread, err := threadload.Load(ctx, threadload.NewSDKSource(v.vc.sdk), threadload.Request{
+		source, err := v.threadSource(ctx, topicID)
+		if err != nil {
+			return topicLoadedMsg{requestID: requestID, boxID: boxID, topicID: topicID, title: title, err: err}
+		}
+		thread, err := threadload.Load(ctx, source, threadload.Request{
 			TopicID: topicID,
 			Hydrate: true,
 			Limits:  tuiThreadLimits,
@@ -3629,6 +3930,37 @@ func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topi
 			complete:    thread.Complete(),
 		}
 	}
+}
+
+func hydrateTopicMessages(topic generated.Topic, messages []generated.Message) ([]mail.Entry, []messageAttachment) {
+	entries := make([]mail.Entry, min(len(topic.Entries), len(messages)))
+	var attachments []messageAttachment
+	for i := range entries {
+		entry := topic.Entries[i]
+		entries[i] = mail.NewEntry(entry, messages[i])
+		for position, attachment := range htmlutil.ExtractAttachments(messages[i].Content) {
+			attachments = append(attachments, messageAttachment{
+				ID:          fmt.Sprintf("%d:%d", entry.Id, position+1),
+				MessageID:   entry.Id,
+				Filename:    attachment.Filename,
+				ContentType: attachment.ContentType,
+				ByteSize:    attachment.ByteSize,
+				URL:         attachment.URL,
+			})
+		}
+	}
+	return entries, attachments
+}
+
+func (v *mailView) readMessage(ctx context.Context, accountID, messageID int64) (*generated.Message, error) {
+	fetch := func(ctx context.Context) (*generated.Message, error) {
+		return v.vc.sdk.Messages().Get(ctx, messageID)
+	}
+	if v.vc.messageReader == nil || accountID <= 0 {
+		return fetch(ctx)
+	}
+	message, _, err := v.vc.messageReader.Message(ctx, accountID, messageID, fetch)
+	return message, err
 }
 
 // --- Entry rendering ---

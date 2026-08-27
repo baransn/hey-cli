@@ -2,22 +2,28 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 )
 
 const (
-	configDirName = "hey-cli"
-	configFile    = "config.json"
-	defaultBase   = "https://app.hey.com"
-	AllAccounts   = "all"
+	configDirName               = "hey-cli"
+	configFile                  = "config.json"
+	defaultBase                 = "https://app.hey.com"
+	defaultMessageCacheTTL      = "30d"
+	defaultMessageCacheMaxSize  = "256MiB"
+	defaultMessageCachePrefetch = "visible"
+	AllAccounts                 = "all"
 )
 
 type Source string
@@ -31,15 +37,174 @@ const (
 )
 
 type Config struct {
-	BaseURL   string    `json:"base_url"`
-	AccountID string    `json:"account_id,omitempty"`
-	Onboarded bool      `json:"onboarded,omitempty"`
-	TUI       TUIConfig `json:"tui,omitempty"`
+	BaseURL      string             `json:"base_url"`
+	AccountID    string             `json:"account_id,omitempty"`
+	Onboarded    bool               `json:"onboarded,omitempty"`
+	TUI          TUIConfig          `json:"tui,omitempty"`
+	MessageCache MessageCacheConfig `json:"message_cache,omitempty"`
 
 	sources             map[string]Source
 	globalConfig        fileConfig
 	localConfig         *LocalConfig
 	trustedLocalConfigs map[string]trustedLocalConfigRecord
+}
+
+// MessageCacheSettings is the validated global cache policy used by cache-aware
+// commands. MaxBytes zero deliberately disables the cache.
+type MessageCacheSettings struct {
+	TTL      time.Duration
+	MaxBytes int64
+	Prefetch string
+}
+
+// MessageCacheConfig is the JSON-facing policy. Parse errors are deferred so a broken
+// private-mail cache setting cannot prevent unrelated commands from reading config.
+type MessageCacheConfig struct {
+	TTL         string `json:"ttl,omitempty"`
+	MaxSize     string `json:"max_size,omitempty"`
+	Prefetch    string `json:"prefetch,omitempty"`
+	ttlSet      bool
+	maxSizeSet  bool
+	prefetchSet bool
+	parseError  string
+}
+
+func (c *MessageCacheConfig) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		TTL      json.RawMessage `json:"ttl"`
+		MaxSize  json.RawMessage `json:"max_size"`
+		Prefetch json.RawMessage `json:"prefetch"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		c.deferParseError(err)
+		return nil
+	}
+	if len(raw.TTL) > 0 {
+		c.ttlSet = true
+		if err := json.Unmarshal(raw.TTL, &c.TTL); err != nil {
+			c.deferParseError(fmt.Errorf("ttl: %w", err))
+		}
+	}
+	if len(raw.MaxSize) > 0 {
+		c.maxSizeSet = true
+		if err := json.Unmarshal(raw.MaxSize, &c.MaxSize); err != nil {
+			c.deferParseError(fmt.Errorf("max_size: %w", err))
+		}
+	}
+	if len(raw.Prefetch) > 0 {
+		c.prefetchSet = true
+		if err := json.Unmarshal(raw.Prefetch, &c.Prefetch); err != nil {
+			c.deferParseError(fmt.Errorf("prefetch: %w", err))
+		}
+	}
+	return nil
+}
+
+func (c *MessageCacheConfig) deferParseError(err error) {
+	if c.parseError == "" {
+		c.parseError = err.Error()
+	}
+}
+
+// Settings validates and resolves the cache policy, filling omitted values with defaults.
+func (c MessageCacheConfig) Settings() (MessageCacheSettings, error) {
+	if c.parseError != "" {
+		return MessageCacheSettings{}, apierr.ErrUsage("invalid message cache configuration: " + c.parseError)
+	}
+	ttlText := configuredCacheValue(c.TTL, c.ttlSet, defaultMessageCacheTTL)
+	maxSizeText := configuredCacheValue(c.MaxSize, c.maxSizeSet, defaultMessageCacheMaxSize)
+	prefetch := configuredCacheValue(c.Prefetch, c.prefetchSet, defaultMessageCachePrefetch)
+	ttl, err := parseCacheTTL(ttlText)
+	if err != nil {
+		return MessageCacheSettings{}, apierr.ErrUsage(fmt.Sprintf("invalid message cache ttl %q: %v", ttlText, err))
+	}
+	maxBytes, err := parseCacheSize(maxSizeText)
+	if err != nil {
+		return MessageCacheSettings{}, apierr.ErrUsage(fmt.Sprintf("invalid message cache max_size %q: %v", maxSizeText, err))
+	}
+	if prefetch != "visible" && prefetch != "off" {
+		return MessageCacheSettings{}, apierr.ErrUsage(fmt.Sprintf("invalid message cache prefetch %q: use visible or off", prefetch))
+	}
+	return MessageCacheSettings{TTL: ttl, MaxBytes: maxBytes, Prefetch: prefetch}, nil
+}
+
+// Resolved returns the JSON spelling of the effective policy, defaults included.
+func (c MessageCacheConfig) Resolved() MessageCacheConfig {
+	return MessageCacheConfig{
+		TTL:         configuredCacheValue(c.TTL, c.ttlSet, defaultMessageCacheTTL),
+		MaxSize:     configuredCacheValue(c.MaxSize, c.maxSizeSet, defaultMessageCacheMaxSize),
+		Prefetch:    configuredCacheValue(c.Prefetch, c.prefetchSet, defaultMessageCachePrefetch),
+		ttlSet:      true,
+		maxSizeSet:  true,
+		prefetchSet: true,
+		parseError:  c.parseError,
+	}
+}
+
+func configuredCacheValue(value string, set bool, fallback string) string {
+	if set || value != "" {
+		return value
+	}
+	return fallback
+}
+
+func parseCacheTTL(value string) (time.Duration, error) {
+	const maximum = 365 * 24 * time.Hour
+	var (
+		duration time.Duration
+		err      error
+	)
+	if daysText, ok := strings.CutSuffix(value, "d"); ok {
+		days, parseErr := strconv.ParseFloat(daysText, 64)
+		if parseErr != nil || math.IsNaN(days) || math.IsInf(days, 0) || days <= 0 {
+			return 0, errors.New("use a positive duration such as 30d or 720h")
+		}
+		hours := days * 24
+		if hours > float64(maximum/time.Hour) {
+			return 0, fmt.Errorf("must not exceed %s", maximum)
+		}
+		duration = time.Duration(hours * float64(time.Hour))
+	} else {
+		duration, err = time.ParseDuration(value)
+		if err != nil {
+			return 0, errors.New("use a duration such as 30d or 720h")
+		}
+	}
+	if duration <= 0 {
+		return 0, errors.New("must be positive")
+	}
+	if duration > maximum {
+		return 0, fmt.Errorf("must not exceed %s", maximum)
+	}
+	return duration, nil
+}
+
+func parseCacheSize(value string) (int64, error) {
+	const maximum = int64(4 << 30)
+	if value == "0" {
+		return 0, nil
+	}
+	units := []struct {
+		suffix     string
+		multiplier uint64
+	}{
+		{suffix: "GiB", multiplier: 1 << 30},
+		{suffix: "MiB", multiplier: 1 << 20},
+		{suffix: "KiB", multiplier: 1 << 10},
+		{suffix: "B", multiplier: 1},
+	}
+	for _, unit := range units {
+		number, ok := strings.CutSuffix(value, unit.suffix)
+		if !ok || number == "" {
+			continue
+		}
+		quantity, err := strconv.ParseUint(number, 10, 64)
+		if err != nil || quantity == 0 || quantity > uint64(maximum)/unit.multiplier {
+			return 0, errors.New("use 0 or a positive size up to 4GiB, such as 256MiB")
+		}
+		return int64(quantity * unit.multiplier), nil
+	}
+	return 0, errors.New("use 0 or IEC units B, KiB, MiB, or GiB, such as 256MiB")
 }
 
 type TUIConfig struct {
@@ -85,6 +250,7 @@ type fileConfig struct {
 	LastCalendarID      int64                               `json:"last_calendar_id,omitempty"`
 	HelpHidden          bool                                `json:"help_hidden,omitempty"`
 	TUI                 *TUIConfig                          `json:"tui,omitempty"`
+	MessageCache        *MessageCacheConfig                 `json:"message_cache,omitempty"`
 	AccountDefaults     map[string]string                   `json:"account_defaults,omitempty"`
 	TrustedLocalConfigs map[string]trustedLocalConfigRecord `json:"trusted_local_configs,omitempty"`
 }
@@ -179,11 +345,15 @@ func LoadGlobal() (*Config, error) {
 // the fallback for commands that must run even when the global file is broken.
 func Defaults() *Config {
 	return &Config{
-		BaseURL:   defaultBase,
-		AccountID: AllAccounts,
+		BaseURL:      defaultBase,
+		AccountID:    AllAccounts,
+		MessageCache: MessageCacheConfig{TTL: defaultMessageCacheTTL, MaxSize: defaultMessageCacheMaxSize, Prefetch: defaultMessageCachePrefetch},
 		sources: map[string]Source{
-			"base_url":   SourceDefault,
-			"account_id": SourceDefault,
+			"base_url":               SourceDefault,
+			"account_id":             SourceDefault,
+			"message_cache.ttl":      SourceDefault,
+			"message_cache.max_size": SourceDefault,
+			"message_cache.prefetch": SourceDefault,
 		},
 	}
 }
@@ -207,6 +377,18 @@ func load(localPath string) (*Config, error) {
 	}
 	if global.TUI != nil {
 		cfg.TUI = cloneTUIConfig(*global.TUI)
+	}
+	if global.MessageCache != nil {
+		cfg.MessageCache = mergeMessageCacheConfig(cfg.MessageCache, *global.MessageCache)
+		if global.MessageCache.ttlSet {
+			cfg.sources["message_cache.ttl"] = SourceGlobal
+		}
+		if global.MessageCache.maxSizeSet {
+			cfg.sources["message_cache.max_size"] = SourceGlobal
+		}
+		if global.MessageCache.prefetchSet {
+			cfg.sources["message_cache.prefetch"] = SourceGlobal
+		}
 	}
 
 	var local fileConfig
@@ -518,6 +700,21 @@ func (c *Config) SaveAccountID(accountID string) error {
 	return saveGlobalConfig(file)
 }
 
+func mergeMessageCacheConfig(defaults, configured MessageCacheConfig) MessageCacheConfig {
+	merged := defaults
+	if configured.ttlSet || configured.TTL != "" {
+		merged.TTL, merged.ttlSet = configured.TTL, true
+	}
+	if configured.maxSizeSet || configured.MaxSize != "" {
+		merged.MaxSize, merged.maxSizeSet = configured.MaxSize, true
+	}
+	if configured.prefetchSet || configured.Prefetch != "" {
+		merged.Prefetch, merged.prefetchSet = configured.Prefetch, true
+	}
+	merged.parseError = configured.parseError
+	return merged
+}
+
 func cloneTUIConfig(tui TUIConfig) TUIConfig {
 	cloned := TUIConfig{parseError: tui.parseError}
 	if tui.Keybindings != nil {
@@ -552,6 +749,59 @@ func (c *Config) SaveTUIKeybindings(keybindings map[string][]string) error {
 	return nil
 }
 
+// SaveMessageCacheSetting stores one global cache policy value while preserving the
+// other value and every unrelated setting. Cache policy is never repository-local.
+func (c *Config) SaveMessageCacheSetting(key, value string) error {
+	candidate := c.MessageCache.Resolved()
+	// A setting command is also the repair path doctor names. If the other value is
+	// already malformed, restore that one to its default rather than making two bad
+	// fields impossible to correct one at a time.
+	if _, err := parseCacheTTL(candidate.TTL); err != nil {
+		candidate.TTL = defaultMessageCacheTTL
+	}
+	if _, err := parseCacheSize(candidate.MaxSize); err != nil {
+		candidate.MaxSize = defaultMessageCacheMaxSize
+	}
+	if candidate.Prefetch != "visible" && candidate.Prefetch != "off" {
+		candidate.Prefetch = defaultMessageCachePrefetch
+	}
+	switch key {
+	case "message_cache.ttl":
+		candidate.TTL, candidate.ttlSet = value, true
+	case "message_cache.max_size":
+		candidate.MaxSize, candidate.maxSizeSet = value, true
+	case "message_cache.prefetch":
+		candidate.Prefetch, candidate.prefetchSet = value, true
+	default:
+		return apierr.ErrUsage(fmt.Sprintf("unknown message cache setting %q", key))
+	}
+	candidate.parseError = ""
+	if _, err := candidate.Settings(); err != nil {
+		return err
+	}
+
+	file, err := loadGlobalFileConfig()
+	if err != nil {
+		return err
+	}
+	if err := migrateLegacyAccountDefault(&file); err != nil {
+		return err
+	}
+	file.MessageCache = &MessageCacheConfig{
+		TTL: candidate.TTL, MaxSize: candidate.MaxSize, Prefetch: candidate.Prefetch,
+		ttlSet: true, maxSizeSet: true, prefetchSet: true,
+	}
+	if err := saveGlobalConfig(file); err != nil {
+		return err
+	}
+	c.MessageCache = candidate
+	if c.sources == nil {
+		c.sources = map[string]Source{}
+	}
+	c.sources[key] = SourceGlobal
+	return nil
+}
+
 func loadGlobalFileConfig() (fileConfig, error) {
 	return readFileConfig(globalConfigPath())
 }
@@ -576,7 +826,7 @@ func migrateLegacyAccountDefault(file *fileConfig) error {
 
 // fileConfigKeys are the keys the fileConfig schema owns. A rewrite replaces
 // exactly these; every other key in the file is preserved verbatim.
-var fileConfigKeys = []string{"base_url", "account_id", "onboarded", "cover", "help_hidden", "tui", "account_defaults", "trusted_local_configs"}
+var fileConfigKeys = []string{"base_url", "account_id", "onboarded", "cover", "help_hidden", "tui", "message_cache", "account_defaults", "trusted_local_configs"}
 
 // legacyCredentialKeys are the embedded-credential fields of the pre-store
 // config format. They survive every ordinary rewrite (deleting a credential

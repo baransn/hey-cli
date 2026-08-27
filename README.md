@@ -357,6 +357,51 @@ See [TUI keybindings](docs/tui-keybindings.md) for the complete schema, CLI exam
 conflict rules, less-like reader defaults, Mutt-like list navigation, local-limit scope,
 and upgrade behavior.
 
+### Local message cache
+
+`hey threads`, `hey attachments`, and the TUI share a local cache of typed message bodies.
+A body read in Imbox can be reused after the thread moves to Previously Seen or Paper Trail:
+the key is the server, linked account, and message ID, never the box, posting, label,
+collection, or search that found it. Cached HTML still passes through the usual
+HTML-to-Markdown and terminal-safety boundaries when displayed.
+
+The default TTL is 30 days, the default maximum is 256 MiB, and the TUI warms messages
+for its rendered mail rows after a short debounce. All three settings are global-only:
+
+```json
+{
+  "message_cache": {
+    "ttl": "30d",
+    "max_size": "256MiB",
+    "prefetch": "visible"
+  }
+}
+```
+
+TTL accepts Go durations such as `720h` plus a day suffix such as `30d`, up to one year.
+Maximum size accepts whole IEC units (`B`, `KiB`, `MiB`, or `GiB`) up to 4 GiB. `0`
+disables cache reads and writes without deleting existing entries; use `hey cache clear`
+to remove them. Set `message_cache.prefetch` to `off` to disable only background warming;
+on-demand CLI and TUI reads remain cached. Visible prefetch is bounded, skips covered and
+offscreen rows, and never marks mail seen or downloads images or attachments. Expired
+entries leave first, then the entries with the least lifetime
+remaining. A message too large for the configured maximum is returned normally without
+being cached, and cache corruption or write failure falls back to HEY rather than losing
+the mail read.
+
+```bash
+hey cache status --json
+hey config set message_cache.ttl 14d
+hey config set message_cache.max_size 128MiB
+hey config set message_cache.prefetch off     # keep on-demand caching
+hey threads 12345 --json --stats   # meta.stats.message_cache reports this process
+hey cache clear --json
+```
+
+This is a performance cache, not offline mail: misses and expired entries still need HEY.
+`hey auth logout` removes credentials but deliberately retains cached bodies; clear the
+cache explicitly when leaving a shared machine.
+
 ## CLI Commands
 
 Structured data commands support `--json` for full output and `--jq '<expression>'` to

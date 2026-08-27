@@ -122,10 +122,13 @@ func withSDKPointedAt(t *testing.T, server *httptest.Server) {
 
 	previous := sdk
 	previousRoot := rootSDK
+	previousCache, previousReader, previousPrefetch := messageCache, messageReader, messagePrefetch
 	t.Cleanup(func() {
 		sdk = previous
 		rootSDK = previousRoot
+		messageCache, messageReader, messagePrefetch = previousCache, previousReader, previousPrefetch
 	})
+	messageCache, messageReader, messagePrefetch = nil, nil, false
 	initSDK(nil, server.URL)
 }
 

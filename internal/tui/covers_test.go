@@ -526,6 +526,41 @@ func TestModifiersLast(t *testing.T) {
 
 // --- The cover as a lid ---
 
+func TestCoveredImboxReadsAheadToFindPreviouslySeen(t *testing.T) {
+	v := newMailView(testVC())
+	v.Resize(60, 18)
+	v.cover = coverTopo
+	v.boxes = orderBoxes(testBoxes())
+	v.boxIndex = sourceIndex(v.boxes, 1, mail.KindBox)
+
+	cmd, consumed := v.Update(postingsLoadedMsg{
+		requestID: v.requests.id, boxID: 1, sourceKind: mail.KindBox,
+		postings: []mail.Posting{{ID: 1, Name: "Unread A"}, {ID: 2, Name: "Unread B"}},
+		nextPage: "page-2",
+	})
+	if !consumed || cmd == nil || v.moreReason != moreRequestCoverDiscovery {
+		t.Fatalf("cover discovery = consumed:%v cmd:%v reason:%v", consumed, cmd != nil, v.moreReason)
+	}
+	if status := v.Status(); !strings.Contains(status, "finding Previously Seen…") {
+		t.Fatalf("cover discovery status = %q", status)
+	}
+	if view := v.View(); !strings.Contains(view, "finding Previously Seen…") {
+		t.Fatalf("cover was absent during discovery:\n%s", view)
+	}
+
+	v.Update(postingsAppendedMsg{
+		requestID: v.moreRequestID, boxID: 1, sourceKind: mail.KindBox,
+		postings: []mail.Posting{{ID: 3, Name: "Read C", Seen: true}},
+	})
+	view := v.View()
+	if !strings.Contains(view, sectionPreviouslySeen.label()) || strings.Contains(view, "Read C") {
+		t.Fatalf("discovered cover did not hide Previously Seen:\n%s", view)
+	}
+	if v.coverDiscoveryPages != 0 || v.postingPaging.loading {
+		t.Errorf("cover discovery remained active: pages=%d loading=%v", v.coverDiscoveryPages, v.postingPaging.loading)
+	}
+}
+
 func coveredList(cover coverPreset, height int, seen ...bool) *contentList {
 	postings := make([]mail.Posting, len(seen))
 	for i, isSeen := range seen {
@@ -557,7 +592,7 @@ func TestCoverHidesPreviouslySeen(t *testing.T) {
 	if !strings.Contains(view, sectionPreviouslySeen.label()) {
 		t.Error("covered list dropped the Previously Seen divider")
 	}
-	if !strings.Contains(view, "3 hidden · x to peek") {
+	if !strings.Contains(view, "3 hidden · v to peek") {
 		t.Error("covered list gave no hint about what is under the cover")
 	}
 	for _, posting := range list.postings[1:] {
@@ -589,6 +624,45 @@ func TestCoveredThreadsAreOutOfReach(t *testing.T) {
 	}
 }
 
+func TestCoverArtGeometryDoesNotChangeWhileScrolling(t *testing.T) {
+	list := coveredList(coverTopo, 18,
+		false, false, false, false, false, false, false, false, true, true)
+	first := list.view()
+	firstFold := strings.Index(first, sectionPreviouslySeen.label())
+	if firstFold < 0 {
+		t.Fatal("top view has no covered fold")
+	}
+	firstCover := first[firstFold:]
+
+	for range 6 {
+		list.moveDown()
+	}
+	if list.scrollOff == 0 {
+		t.Fatal("test did not scroll the posting window")
+	}
+	second := list.view()
+	secondFold := strings.Index(second, sectionPreviouslySeen.label())
+	if secondFold < 0 {
+		t.Fatal("scrolled view has no covered fold")
+	}
+	if secondCover := second[secondFold:]; secondCover != firstCover {
+		t.Errorf("cover changed while scrolling\nbefore:\n%s\nafter:\n%s", firstCover, secondCover)
+	}
+}
+
+func TestPeekingMovesToThePreviouslySeenFold(t *testing.T) {
+	list := coveredList(coverTopo, 18,
+		false, false, false, false, false, false, false, false, true, true)
+	list.toggleCoverPeek()
+
+	if posting := list.selectedPosting(); posting == nil || !posting.Seen {
+		t.Fatalf("peek selected %+v, want first Previously Seen thread", posting)
+	}
+	if view := list.view(); !strings.Contains(view, sectionPreviouslySeen.label()) {
+		t.Fatalf("peek did not show the Previously Seen fold:\n%s", view)
+	}
+}
+
 func TestPeekingLiftsTheCover(t *testing.T) {
 	list := coveredList(coverTopo, 24, false, true, true)
 	list.toggleCoverPeek()
@@ -600,7 +674,7 @@ func TestPeekingLiftsTheCover(t *testing.T) {
 	if !strings.Contains(view, list.postings[2].Name) {
 		t.Error("peeking did not reveal the seen threads")
 	}
-	if !strings.Contains(view, "x to cover") {
+	if !strings.Contains(view, "v to cover") {
 		t.Error("a peeked list does not say how to put the cover back")
 	}
 
@@ -628,7 +702,7 @@ func TestCoverDropsTheArtBeforeTheDivider(t *testing.T) {
 	list := coveredList(coverTopo, coverMinRows+2, false, false, true)
 
 	view := list.view()
-	if !strings.Contains(view, "1 hidden · x to peek") {
+	if !strings.Contains(view, "1 hidden · v to peek") {
 		t.Error("a short covered list lost its divider")
 	}
 	if rows := strings.Count(view, "\n") + 1; rows > coverMinRows+2 {
@@ -644,7 +718,7 @@ func TestCoverWithNothingUnread(t *testing.T) {
 		t.Errorf("itemCount = %d, want 0", got)
 	}
 	view := list.view()
-	if !strings.Contains(view, "2 hidden · x to peek") {
+	if !strings.Contains(view, "2 hidden · v to peek") {
 		t.Error("an all-read Imbox does not say what is under the cover")
 	}
 	if rows := strings.Count(view, "\n") + 1; rows != 20 {

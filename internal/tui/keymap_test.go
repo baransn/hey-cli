@@ -27,6 +27,23 @@ func remappedKeys(t *testing.T, overrides map[string][]string) tuikeymap.Map {
 
 // --- Remapping drives routing and help from the same registry ---
 
+func TestMailReaderRemapTriggersActionAndRetiresOldKey(t *testing.T) {
+	v := newMailView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailReaderMarkUnseen: {"U"},
+	})
+	v.inThread = true
+	v.topicPostingID = 100
+	v.topicID = 100
+
+	if cmd := v.HandleContentKey(keyPress("u")); cmd != nil {
+		t.Error("the old default u still triggers mark unseen after the remap")
+	}
+	if cmd := v.HandleContentKey(keyPress("U")); cmd == nil {
+		t.Error("the remapped key U does not trigger mark unseen")
+	}
+}
+
 func TestMailListRemapAddsAlias(t *testing.T) {
 	keys := remappedKeys(t, map[string][]string{
 		tuikeymap.ActionMailListCompose: {"c", "x"},
@@ -338,6 +355,51 @@ func TestCommandFormRemapsRetireOldEnterKeys(t *testing.T) {
 		}
 	})
 
+	t.Run("reader search", func(t *testing.T) {
+		view := newMailView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailReaderSearchSubmit: {"z"}})
+		form := newReaderSearchForm("planning", view.vc.styles)
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired reader-search key closed the form")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped reader-search key did not apply")
+		}
+	})
+
+	t.Run("jump", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailJumpSubmit: {"z"}})
+		form := newListJumpForm()
+		form.input.SetValue("1")
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired jump key closed the form")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped jump key did not submit")
+		}
+	})
+
+	t.Run("limit", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{
+			tuikeymap.ActionMailLimitApply:     {"z"},
+			tuikeymap.ActionMailLimitNextField: {"N"},
+		})
+		form := newListLimitForm(listLimit{})
+		form.input.SetValue("planning")
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired limit apply key closed the form")
+		}
+		before := form.field
+		_, _ = form.handleKey(view, keyPress("N"))
+		if form.field == before {
+			t.Error("the remapped limit field key did not cycle")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped limit apply key did not submit")
+		}
+	})
 }
 
 func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
@@ -405,6 +467,19 @@ func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
 			t.Error("the remapped category-save key did not submit")
 		}
 	})
+}
+
+func TestReaderHelpShowsEveryConfiguredAlias(t *testing.T) {
+	v := newMailView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailReaderMarkUnseen: {"U", "0"},
+	})
+	v.inThread = true
+
+	bindings := v.HelpBindings()
+	if !hasHelpBinding(bindings, "U/0") {
+		t.Errorf("help should show every configured alias: %v", bindings)
+	}
 }
 
 func TestSectionAndBoxHeadersShowPrimaryAliasOnly(t *testing.T) {
@@ -597,26 +672,6 @@ func TestMailReaderNavigationKeysMoveTheViewport(t *testing.T) {
 	}
 }
 
-func TestMailReaderActionRemapTriggersAndRetiresDefault(t *testing.T) {
-	v := newMailView(testVC())
-	v.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionMailReaderMarkUnseen: {"U"},
-	})
-	v.inThread = true
-	v.topicPostingID = 100
-	v.topicID = 100
-
-	if cmd := v.HandleContentKey(keyPress("u")); cmd != nil {
-		t.Error("the retired mark-unseen key still triggered the action")
-	}
-	if cmd := v.HandleContentKey(keyPress("U")); cmd == nil {
-		t.Error("the remapped mark-unseen key did not trigger the action")
-	}
-	if !hasHelpBinding(v.HelpBindings(), "U") {
-		t.Errorf("reader help omitted the remapped alias: %v", v.HelpBindings())
-	}
-}
-
 func TestMailReaderNavigationUsesRemappedActions(t *testing.T) {
 	v := newMailView(testVC())
 	v.vc.keys = remappedKeys(t, map[string][]string{
@@ -641,7 +696,7 @@ func TestMailReaderNavigationUsesRemappedActions(t *testing.T) {
 	}
 	v.HandleContentKey(keyPress("insert"))
 	if !v.CapturingInput() {
-		t.Error("remapped insert binding did not open reader search")
+		t.Error("remapped ? binding did not open reader search")
 	}
 }
 

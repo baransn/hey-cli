@@ -14,13 +14,8 @@ Give every mail list a Mutt-like indexed navigation model with visible row numbe
 
 **Phase 3 is complete, manually accepted, and committed.** The operator tested indexed navigation and bounded jumps in the TUI and reported that the final result looks good. During the checkpoint, the jump input was moved from a view-replacing modal to a Mutt/Vim-style command line at the bottom of the unchanged list, and list geometry was corrected so paging into a newly fetched page cannot leave the cursor below the visible screen.
 
-Implementation commit:
-
-```text
-bcd5cae Add indexed navigation to TUI mail lists
-```
-
-The commit is on `feature/tui-keybindings-navigation` after the Phase 2 handoff commit `56c2f1f`.
+The implementation is grouped in the `Add indexed navigation to TUI mailboxes`
+commit, immediately after the reader improvements.
 
 ### What landed
 

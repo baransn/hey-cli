@@ -1,6 +1,6 @@
 # Phase 5: Complete Application Remapping, Documentation, and Hardening
 
-[Previous: Mail-list limit](04-mail-list-limit.md) · [Back to plan](PLAN.md)
+[Previous: Mail-list limit](04-mail-list-limit.md) · [Back to plan](PLAN.md) · [Next: Local message cache](06-local-message-cache.md)
 
 ## Prerequisite
 
@@ -135,6 +135,41 @@ Document representative config:
 - New versions may add actions without requiring config migration.
 - Unknown actions remain errors by product decision; error messages should identify the exact action and suggest `hey config keys defaults`.
 
+## Reported mail reliability and bulk-label bugs
+
+Treat these as reproduction-led bug work. They may be pre-existing and must not be attributed to the navigation phases without evidence.
+
+### Missing-resource thread open must be recoverable
+
+Reproduce opening the LinkedIn Imbox message titled “I want to connect,” which was reported to show a red ASCII `resource not found` box and leave the TUI apparently frozen until double Ctrl+C.
+
+- Inspect the posting identity and route before assuming it is an ordinary topic; bundles and postings with no topic ID need a deliberate nonfatal path.
+- A 404 or other failed detail read must return control to the existing list and leave navigation, retry, and quit usable.
+- Show a bounded, sanitized notice instead of promoting a single thread-open failure to an application-fatal error view.
+- Add a regression test for the actual reproduced response shape, plus a generic failed-detail recovery test.
+
+### Replies must not copy the acting user
+
+Reproduce the report that a reply is sent to the intended correspondent and to the acting user.
+
+- Do not locally guess the current user's aliases, catch-alls, or redelivery contacts.
+- HEY's reply context endpoint (`GET /entries/{id}/replies/new.json`) owns those exclusion rules. `hey-sdk/go` v0.28.0 exposes it as `Entries().NewReply`; use that typed operation for both CLI and TUI recipient construction.
+- Preserve the rule that the answered entry's sender is moved onto To.
+- Cover To/CC/BCC and acting-user alias exclusion in tests.
+- Pin a released SDK operation rather than leaving a temporary local `replace` directive.
+
+### Bulk label membership must be complete and staged
+
+Reproduce applying a label with `y` after selecting several Imbox rows; the report is that only one or two rows receive it.
+
+- The operation must use the complete selected-ID set and must not silently degrade to the cursor posting.
+- Space stages/toggles label choices without writing.
+- Enter accepts and saves every staged change.
+- Escape discards staged changes and performs no writes.
+- Applying a staged label-add applies it to every selected thread. Define and test mixed-membership and removal semantics before implementation.
+- Bound concurrency, retain successful updates, and report partial failures with enough information to retry safely.
+- Keep single-posting label behavior consistent with the same staged picker model.
+
 ## Testing and audit
 
 - repository-wide search for literal key comparisons;
@@ -174,6 +209,9 @@ In Ghostty:
 8. Restart and verify routing, help, and headers all update.
 9. Introduce a conflict and verify TUI refuses to start, doctor reports it, and `hey box` still runs.
 10. Reset overrides and verify defaults return.
+11. Open a known missing/non-topic posting and verify a failed detail read returns to a usable list.
+12. Reply to an inbound message and verify the acting user and their aliases are excluded.
+13. Select several Imbox rows, stage a label with Space, cancel once with Escape, then commit with Enter and verify every row is updated.
 
 ## Acceptance criteria
 
@@ -183,10 +221,41 @@ In Ghostty:
 - Documentation and CLI tools are sufficient to manage bindings without editing source.
 - Full and race gates pass.
 
-## Commit
+## Completion
 
-Suggested commit title:
+Completed on `feature/tui-keybindings-navigation`.
 
-```text
-Complete configurable TUI navigation
-```
+The work is grouped across the configurable-keybindings, reader, and indexed-mailbox
+commits. Bundle and bulk actions live with indexed mailbox navigation; authoritative reply
+context lives with the reader improvements.
+
+The final implementation:
+
+- routes every full-screen TUI application action through `internal/tuikeymap`, including
+  Contacts, Screener, Calendar, Journal, account/picker/form contexts and viewport
+  navigation;
+- keeps Escape/Ctrl+C and multiline Enter behavior hardwired, with a source audit preventing
+  new literal application keys;
+- lists resolved action contexts in `hey config keys`, rejects terminal controls and bidi
+  controls in configured key names, preserves unrelated config keys and reports invalid
+  maps through `hey doctor` without breaking unrelated commands;
+- resolves bundle postings through `app_bundle_url`, keeps failed detail reads recoverable,
+  stages bulk label changes over the complete selected-ID set, and moves every selected
+  Imbox posting to Paper Trail;
+- uses the typed `Entries().NewReply` operation from `hey-sdk/go` v0.28.0 for both CLI and
+  TUI recipients, preserving HEY's acting-user and alias exclusions without a local SDK
+  checkout;
+- documents configuration, context conflicts, less/Mutt defaults and local-limit scope in
+  `docs/tui-keybindings.md`.
+
+Manual acceptance covered bundle/thread recovery, bulk Paper Trail, reply exclusions,
+Contacts/Screener navigation and representative Calendar remapping. `make check`,
+`make race-test`, and `make build` pass.
+
+Phase 6 may now begin from committed, stable navigation and reliability behavior.
+
+## Commit structure
+
+The configurable-keybindings commit contains the shared registry and remaps for the
+application's existing views. Feature-specific bindings remain beside the reader, indexed
+mailbox, limit, and label implementations that use them.

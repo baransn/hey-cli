@@ -109,6 +109,36 @@ func TestConfigSet(t *testing.T) {
 	assertContains(t, out, "custom.localhost:9999")
 }
 
+func TestMessageCacheStatusAndClear(t *testing.T) {
+	resp := heyJSON(t, "cache", "status")
+	type CacheStatus struct {
+		Enabled   bool   `json:"enabled"`
+		Path      string `json:"path"`
+		TTL       string `json:"ttl"`
+		MaxSize   string `json:"max_size"`
+		Prefetch  string `json:"prefetch"`
+		SizeBytes int64  `json:"size_bytes"`
+		Entries   int    `json:"entries"`
+	}
+	status := dataAs[CacheStatus](t, resp)
+	if !status.Enabled || status.Path == "" || status.TTL != "30d" || status.MaxSize != "256MiB" || status.Prefetch != "visible" {
+		t.Errorf("cache status = %+v", status)
+	}
+	if status.SizeBytes < 0 || status.Entries < 0 {
+		t.Errorf("cache status has negative usage: %+v", status)
+	}
+
+	cleared := heyJSON(t, "cache", "clear")
+	type ClearResult struct {
+		EntriesRemoved int   `json:"entries_removed"`
+		BytesRemoved   int64 `json:"bytes_removed"`
+	}
+	result := dataAs[ClearResult](t, cleared)
+	if result.EntriesRemoved < 0 || result.BytesRemoved < 0 {
+		t.Errorf("cache clear = %+v", result)
+	}
+}
+
 func TestConfigSetInvalidURL(t *testing.T) {
 	heyFail(t, "config", "set", "base_url", "not-a-url")
 }

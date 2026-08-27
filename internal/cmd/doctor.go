@@ -142,6 +142,9 @@ func runDoctorChecks(ctx context.Context, root *cobra.Command) []map[string]stri
 	// TUI keybindings
 	checks = append(checks, checkTUIKeybindings())
 
+	// Message cache
+	checks = append(checks, checkMessageCache())
+
 	// Shell and its completions
 	shell := os.Getenv("SHELL")
 	if shell != "" {
@@ -212,6 +215,44 @@ func checkTUIKeybindings() map[string]string {
 		check["status"] = "error"
 		check["message"] = err.Error()
 	}
+	return check
+}
+
+func checkMessageCache() map[string]string {
+	check := map[string]string{
+		"name":   "Message Cache",
+		"status": "ok",
+		"hint":   "hey cache status",
+	}
+	if cfg == nil {
+		check["message"] = "Using defaults"
+		return check
+	}
+	settings, err := cfg.MessageCache.Settings()
+	if err != nil {
+		check["status"] = "error"
+		check["message"] = err.Error()
+		check["hint"] = "hey config set message_cache.ttl 30d; hey config set message_cache.max_size 256MiB; hey config set message_cache.prefetch visible"
+		return check
+	}
+	cache, _, err := configuredMessageCache(cfg)
+	if err != nil {
+		check["status"] = "warning"
+		check["message"] = err.Error()
+		return check
+	}
+	info, err := cache.Inspect()
+	if err != nil {
+		check["status"] = "warning"
+		check["message"] = fmt.Sprintf("Unavailable at %s: %v", cache.Path(), err)
+		return check
+	}
+	if !info.Enabled {
+		check["message"] = fmt.Sprintf("Disabled · %s", info.Path)
+		return check
+	}
+	check["message"] = fmt.Sprintf("%d entries · %s of %s · TTL %s · prefetch %s · %s",
+		info.Entries, formatByteSize(info.SizeBytes), formatByteSize(info.MaxBytes), formatCacheDuration(settings.TTL), settings.Prefetch, info.Path)
 	return check
 }
 

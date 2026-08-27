@@ -61,6 +61,9 @@ hey bulk-reply send --attach
 hey bulk-reply send --message
 hey bulk-reply send --message-html
 hey bulk-reply undo
+hey cache
+hey cache clear
+hey cache status
 hey calendar
 hey calendar list
 hey clip

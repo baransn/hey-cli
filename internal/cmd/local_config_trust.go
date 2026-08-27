@@ -58,7 +58,7 @@ func commandIgnoresLocalConfig(cmd *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "skill":
+	case "cache", "omarchy", "skill":
 		return true
 	case "setup":
 		// The wizard itself uses the effective server; its subcommands
@@ -81,7 +81,7 @@ func commandUsesRuntimeConfig(cmd *cobra.Command) bool {
 		return true
 	}
 	switch parts[1] {
-	case "commands", "completion", "config", "skill", "upgrade", "version":
+	case "cache", "commands", "completion", "config", "skill", "upgrade", "version":
 		return false
 	case "setup":
 		// `hey setup` itself signs in against the effective server, but its

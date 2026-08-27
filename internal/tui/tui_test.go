@@ -15,6 +15,7 @@ import (
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
+	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
@@ -316,6 +317,39 @@ func TestModelDoesNotPromoteThreadOpenFailureToFatalError(t *testing.T) {
 	}
 	if rendered := stripANSI(m.View().Content); !strings.Contains(rendered, "Could not open thread") || !strings.Contains(rendered, "Hello world") {
 		t.Errorf("failed detail did not return to the list:\n%s", rendered)
+	}
+}
+
+func TestModelClearsFilteredListFrameWhenThreadOpens(t *testing.T) {
+	m := modelWithBoxes()
+	m.mailView.postingList.postings[0].Seen = true
+	m.mailView.setCurrentLimit(listLimit{field: listLimitSubject, query: "hello"})
+	m.mailView.requests.id = 7
+	m.mailView.requests.kind = mailRequestTopic
+	m.mailView.requests.loading = true
+	m.loading = true
+
+	updated, cmd := m.Update(topicLoadedMsg{
+		requestID: 7, boxID: 1, topicID: 100, postingID: 100, title: "Hello world",
+		entries: []mail.Entry{{ID: 501, Body: htmlutil.ToMarkdown("<p>Message body</p>")}},
+	})
+	m = updated.(model)
+	if !m.mailView.inThread || cmd == nil {
+		t.Fatalf("thread transition = inThread:%v cmd:%v", m.mailView.inThread, cmd != nil)
+	}
+}
+
+func TestModelClearsReaderFrameWhenReturningToList(t *testing.T) {
+	m := modelWithBoxes()
+	m.mailView.inThread = true
+	m.mailView.topicID = 100
+	m.mailView.topicPostingID = 100
+	m.mailView.topicContent = "Message body"
+
+	updated, cmd := m.Update(keyPress("esc"))
+	m = updated.(model)
+	if m.mailView.inThread || cmd == nil {
+		t.Fatalf("list transition = inThread:%v cmd:%v", m.mailView.inThread, cmd != nil)
 	}
 }
 
@@ -1084,14 +1118,38 @@ func TestContentListMovesSeenPostingToItsSection(t *testing.T) {
 	})
 	cl.setSize(80, 20)
 
-	cl.postings[0].Seen = true
-	cl.resort()
+	cl.markSeen(0)
 
 	if cl.postings[0].ID != 2 || cl.postings[1].ID != 1 {
 		t.Errorf("seen posting should move below the unseen ones: %+v", cl.postings)
 	}
-	if got := cl.selectedPosting(); got == nil || got.ID != 1 {
-		t.Errorf("cursor should follow the moved posting: %+v", got)
+	if got := cl.selectedPosting(); got == nil || got.ID != 2 {
+		t.Errorf("cursor should stay by the moved posting on neighbor 2: %+v", got)
+	}
+}
+
+func TestContentListBulkSeenAnchorsAnUnaffectedNeighborAndScreenRow(t *testing.T) {
+	postings := make([]mail.Posting, 30)
+	for index := range postings {
+		postings[index] = mail.Posting{ID: int64(index + 1), Name: fmt.Sprintf("Thread %d", index+1), Seen: index >= 25}
+	}
+	list := &contentList{}
+	list.setSize(80, 12)
+	list.setPostings(postings)
+	list.moveToVisible(14) // Thread 15
+	beforeRow := list.postingRowFrom(list.scrollOff, list.cursor)
+
+	ids := make([]int64, 0, 9)
+	for id := int64(11); id <= 19; id++ {
+		ids = append(ids, id)
+	}
+	list.markSeenIDs(ids)
+
+	if selected := list.selectedPosting(); selected == nil || selected.ID != 20 {
+		t.Fatalf("bulk seen cursor = %+v, want following unaffected thread 20", selected)
+	}
+	if afterRow := list.postingRowFrom(list.scrollOff, list.cursor); afterRow != beforeRow {
+		t.Errorf("bulk seen moved cursor screen row from %d to %d", beforeRow, afterRow)
 	}
 }
 
@@ -1172,8 +1230,8 @@ func TestContentListMovesSeenBubbledUpPostingToItsSection(t *testing.T) {
 	if cl.postings[1].BubbledUp {
 		t.Error("marking a bubbled up posting seen should clear its bubbled up state")
 	}
-	if got := cl.selectedPosting(); got == nil || got.ID != 1 {
-		t.Errorf("cursor should follow the moved posting: %+v", got)
+	if got := cl.selectedPosting(); got == nil || got.ID != 2 {
+		t.Errorf("cursor should stay by the moved posting on neighbor 2: %+v", got)
 	}
 }
 

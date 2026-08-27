@@ -13,10 +13,8 @@ import (
 func TestMailReaderSnapshotsAndRendersPostingLabelsOnce(t *testing.T) {
 	view := mailWithPostings()
 	view.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Recruiting"}}
-	view.requests.id = 1
-	view.requests.kind = mailRequestTopic
-	view.Update(topicLoadedMsg{
-		requestID: 1, boxID: view.currentBoxID(), topicID: 100, postingID: 100, title: "Hiring update",
+	view.openLoadedTopic(topicLoadedMsg{
+		topicID: 100, postingID: 100, title: "Hiring update",
 		entries: []mail.Entry{{ID: 1, Creator: mail.Contact{Name: "Grace Erbe"}, Body: htmlutil.ToMarkdown("<p>Following up</p>")}},
 	})
 

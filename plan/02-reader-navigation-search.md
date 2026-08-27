@@ -16,13 +16,10 @@ Do not invoke `$PAGER` for normal reading. The internal viewport is the source o
 
 **Phase 2 is complete, manually accepted, and committed.** The operator tested the implementation and reported that it looks good.
 
-Implementation commit:
-
-```text
-dfeda5f Add less-like TUI reader navigation
-```
-
-The commit is on `feature/tui-keybindings-navigation` after the Phase 1 commit `c794585`. It also updates the workflow in `plan/PLAN.md`: after operator testing, implementation code must be committed before a phase plan is updated, and the handoff-only plan update is committed separately before the next agent starts.
+The implementation is grouped in the `Improve TUI reader navigation and rendering`
+commit, immediately after the configurable-keybindings commit. The workflow in
+`plan/PLAN.md` still requires operator testing before completion documentation is
+updated.
 
 ### What landed
 

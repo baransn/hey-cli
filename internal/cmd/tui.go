@@ -75,7 +75,9 @@ func newTuiRunner(use string, hidden bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runTUI(rootSDK, sdk, cfg.AccountID, tuiWatchers(), tui.Options{Open: request, Instance: instance}, keys)
+			return runTUI(rootSDK, sdk, cfg.AccountID, tuiWatchers(), tui.Options{
+				Open: request, Instance: instance, MessageReader: messageReader, PrefetchMessages: messagePrefetch,
+			}, keys)
 		},
 	}
 	command.Flags().Int64Var(&topicID, "topic", 0, "Open a thread by topic ID")

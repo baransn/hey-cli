@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
+
 	"github.com/basecamp/hey-cli/internal/apierr"
 	attachmentfiles "github.com/basecamp/hey-cli/internal/attachments"
 	"github.com/basecamp/hey-cli/internal/htmlutil"
@@ -57,7 +59,15 @@ func (c *attachmentsSaveCommand) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	message, err := sdk.Messages().Get(cmd.Context(), messageID)
+	fetch := func(ctx context.Context) (*generated.Message, error) {
+		return sdk.Messages().Get(ctx, messageID)
+	}
+	var message *generated.Message
+	if accountID, scoped := sdk.AccountID(); messageReader != nil && scoped {
+		message, _, err = messageReader.Message(cmd.Context(), accountID, messageID, fetch)
+	} else {
+		message, err = fetch(cmd.Context())
+	}
 	if err != nil {
 		return apierr.FromSDK(err)
 	}

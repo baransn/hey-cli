@@ -18,21 +18,26 @@ Work is on:
 feature/tui-keybindings-navigation
 ```
 
-It is based on `feature/ghostty-mail-reader`, which includes:
+It is based on `feature/ghostty-mail-reader`. Phases 1–8 are complete, manually accepted, and committed:
 
-- `p` in the reader: move to Paper Trail and return to Imbox.
-- `u` in the reader: mark unseen and return to Imbox.
-- reader-specific link rendering and presentation-table flattening.
+- configurable actions, global-only config, CLI tooling and doctor diagnostics;
+- less-like reader scrolling and internal search;
+- indexed mail lists, bounded jumps and Mutt-like local limits;
+- shared Contacts/Screener navigation and complete picker/form/calendar/journal remapping;
+- recoverable bundle/thread opens, staged bulk labels, complete selected Paper Trail moves,
+  and server-authoritative reply recipients;
+- a bounded local typed-message cache shared by CLI thread hydration and TUI thread opens,
+  keyed only by server, linked account and message ID;
+- bounded visible-row TUI prefetch with synchronous warm opens, foreground cancellation,
+  account/source isolation and stable list mutation anchors;
+- compact list/reader label presentation plus filtered, inline label membership and
+  create-and-file reconciliation.
 
-At the time this plan was written, Phase 1 had partial, uncommitted work in:
-
-- `internal/tuikeymap/`
-- `internal/config/config.go`
-- `internal/cmd/tui.go`
-- `internal/tui/{tui.go,mail.go,nav.go,section_view.go}`
-- related tests
-
-The Phase 1 agent must inspect and complete that work rather than starting a second implementation.
+The cache handoff is in `06-local-message-cache.md`; the completed visible-row prefetch
+handoff is in `07-visible-message-prefetch.md`; the completed label presentation and picker
+handoff is in `08-tui-labels.md`. Do not reintroduce literal TUI actions, source-scoped
+cache keys, unbounded cache I/O, or cache failures that turn a successful network read
+into lost mail.
 
 ## Phases
 
@@ -40,7 +45,10 @@ The Phase 1 agent must inspect and complete that work rather than starting a sec
 2. [Less-like reader navigation and search](02-reader-navigation-search.md)
 3. [Indexed mail-list navigation and bounded jumps](03-indexed-list-navigation.md)
 4. [Mutt-like local limit/filter](04-mail-list-limit.md)
-5. [Remaining TUI contexts, documentation, and final hardening](05-complete-remapping-and-docs.md)
+5. [Remaining TUI contexts, documentation, reported mail bugs, and final hardening](05-complete-remapping-and-docs.md)
+6. [Local message cache](06-local-message-cache.md)
+7. [Visible message prefetch](07-visible-message-prefetch.md)
+8. [TUI label presentation and workflow](08-tui-labels.md)
 
 The phases are sequential. Do not run agents concurrently on adjacent phases because they touch the same routing and list models.
 
@@ -176,6 +184,8 @@ Jumping:
 
 Page movement should preserve the selected row's relative screen position where possible.
 
+When an Imbox has an active local limit, `L` selects every loaded, reachable row in the filtered projection in one keypress. Covered and limit-hidden rows are not selected. `e` then marks the full visible selection seen, not only the row under the cursor. The existing `mail.navigation.labels` default currently occupies `L`; it must move to a nonconflicting documented default when `mail.list.select_all` is added.
+
 ### Limit/filter behavior
 
 - `/` remains the existing HEY server search and is not modified.
@@ -200,6 +210,19 @@ Page movement should preserve the selected row's relative screen position where 
 - Multi-selection survives when selected rows are temporarily filtered out.
 - Indices renumber the filtered projection like Mutt.
 - This project does not add list-level find-next/find-previous yet. `n`/`N` are reader-search actions only.
+
+## Resolved operator-reported mail bugs
+
+Phase 5 reproduced and closed the reports without attributing them to the navigation work:
+
+- Bundle postings now resolve their topic through `app_bundle_url`; a posting with no topic
+  gets a bounded notice, and any failed detail read returns to a usable list.
+- CLI and TUI replies use `Entries().NewReply` from `hey-sdk/go` v0.28.0, so HEY removes the
+  acting user, aliases, catch-alls and redelivery contacts.
+- Label membership is staged with Space, discarded with Escape and committed with Enter over
+  the complete selected-ID set. Mixed state and partial failure are explicit.
+- A selected Imbox Paper Trail action sends every selected posting ID in one request and only
+  removes rows after success.
 
 ## Architecture principles
 

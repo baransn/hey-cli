@@ -14,13 +14,8 @@ Add a local, instantaneous Mutt-style limit for the current mail source without 
 
 **Phase 4 is complete, manually accepted, and committed.** The operator tested local limits and the expanded limited-Imbox select-all/mark-seen workflow and reported that both look good.
 
-Implementation commit:
-
-```text
-590003b Add local limits to TUI mail lists
-```
-
-The commit is on `feature/tui-keybindings-navigation` after the Phase 3 handoff commit `13398a8`.
+The implementation is grouped in the `Add local limits to TUI mailboxes` commit,
+immediately after indexed mailbox navigation.
 
 ### What landed
 

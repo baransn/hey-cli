@@ -206,6 +206,9 @@ func TestActionLookupRespectsContext(t *testing.T) {
 	if got := keys.Action(ContextMailReader, "j"); got != ActionMailReaderLineDown {
 		t.Errorf("j in mail.reader = %q, want line down", got)
 	}
+	if got := keys.Action(ContextMailReader, "a"); got != ActionMailReaderSetAside {
+		t.Errorf("a in mail.reader = %q, want set aside", got)
+	}
 }
 
 func TestLabelJoinsAliases(t *testing.T) {

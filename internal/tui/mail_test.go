@@ -609,6 +609,43 @@ func TestMailViewReportsFailureToMarkOpenedThreadSeen(t *testing.T) {
 
 // --- Posting actions ---
 
+func TestMailViewEscapeReturnsToNeighborAfterOpenedThreadMovesToSeen(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 101, Name: "Before"},
+		{ID: 100, TopicID: 100, Name: "Opened"},
+		{ID: 102, Name: "After"},
+	})
+	v.postingList.moveToVisible(1)
+	v.captureThreadReturnPlace(100)
+	v.postingList.markSeen(v.postingIndex(100))
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.ExitThread()
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 102 {
+		t.Fatalf("cursor after leaving seen thread = %+v, want neighbor 102", selected)
+	}
+}
+
+func TestMailViewEscapeKeepsAlreadySeenThreadSelected(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 101, Name: "Unseen"},
+		{ID: 100, TopicID: 100, Name: "Opened", Seen: true},
+		{ID: 102, Name: "Seen neighbor", Seen: true},
+	})
+	v.postingList.moveToVisible(1)
+	v.captureThreadReturnPlace(100)
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.ExitThread()
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 100 {
+		t.Fatalf("cursor after leaving already-seen thread = %+v, want 100", selected)
+	}
+}
+
 func TestMailViewUnseenKeyMarksOpenThreadUnseenAndReturnsToImbox(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 	v.boxIndex = 1 // The Feed
@@ -636,6 +673,85 @@ func TestMailViewUnseenKeyMarksOpenThreadUnseenAndReturnsToImbox(t *testing.T) {
 	}
 	if v.inThread || v.currentBoxID() != 1 {
 		t.Errorf("view after unseen = inThread:%v box:%d, want list in Imbox", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewUnseenReturnsToNeighborWhenThreadMovesToTopOfImbox(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	postings := []mail.Posting{
+		{ID: 101, Name: "Before"},
+		{ID: 100, TopicID: 100, Name: "Opened"},
+		{ID: 102, Name: "After"},
+		{ID: 103, Name: "Later"},
+	}
+	v.postingList.setPostings(postings)
+	v.postingList.moveToVisible(1)
+	v.captureThreadReturnPlace(100)
+
+	// Opening marks the thread seen and may move it within the local Imbox before
+	// the unseen response reloads the server's newly reordered top page.
+	v.postingList.markSeen(v.postingIndex(100))
+	v.inThread = true
+	v.topicPostingID = 100
+	load, consumed := v.Update(postingUnseenMsg{
+		boxID: 1, sourceKind: mail.KindBox, postingID: 100,
+	})
+	if !consumed || load == nil {
+		t.Fatal("successful unseen action did not start the Imbox reload")
+	}
+
+	reordered := []mail.Posting{
+		{ID: 100, TopicID: 100, Name: "Opened"},
+		{ID: 101, Name: "Before"},
+		{ID: 102, Name: "After"},
+		{ID: 103, Name: "Later"},
+	}
+	v.Update(currentPostingsLoaded(v, reordered))
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 102 {
+		t.Fatalf("cursor after reordered unseen thread = %+v, want neighbor 102", selected)
+	}
+}
+
+func TestMailViewUnseenRestoresNeighborFromALaterPage(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{{ID: 100, TopicID: 100}, {ID: 200}})
+	v.postingList.moveToVisible(0)
+	v.captureThreadReturnPlace(100)
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.Update(postingUnseenMsg{boxID: 1, sourceKind: mail.KindBox, postingID: 100})
+	more, _ := v.Update(postingsLoadedMsg{
+		requestID: v.requests.id, boxID: 1, sourceKind: mail.KindBox,
+		postings: []mail.Posting{{ID: 100, TopicID: 100}, {ID: 101}}, nextPage: "page-2",
+	})
+	if more == nil || v.moreReason != moreRequestUnseenReturn || !strings.Contains(v.Status(), "restoring place…") {
+		t.Fatalf("later-page restore = cmd:%v reason:%v status:%q", more != nil, v.moreReason, v.Status())
+	}
+	v.Update(postingsAppendedMsg{
+		requestID: v.moreRequestID, boxID: 1, sourceKind: mail.KindBox,
+		postings: []mail.Posting{{ID: 200}, {ID: 201}},
+	})
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 200 {
+		t.Fatalf("cursor after later-page neighbor arrived = %+v, want 200", selected)
+	}
+	if v.pendingUnseenReturnPlace.openedPostingID != 0 {
+		t.Fatal("completed cursor restoration remained pending")
+	}
+}
+
+func TestMailViewUnseenReturnUsesPreviousNeighborAtEndOfImbox(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{{ID: 101}, {ID: 102}, {ID: 100, TopicID: 100}})
+	v.postingList.moveToVisible(2)
+	v.captureThreadReturnPlace(100)
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.Update(postingUnseenMsg{boxID: 1, sourceKind: mail.KindBox, postingID: 100})
+	v.Update(currentPostingsLoaded(v, []mail.Posting{{ID: 100, TopicID: 100}, {ID: 101}, {ID: 102}}))
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 102 {
+		t.Fatalf("cursor after last thread moved = %+v, want previous neighbor 102", selected)
 	}
 }
 
@@ -682,6 +798,75 @@ func TestMailViewUnseenKeyWaitsForAutomaticMarkSeen(t *testing.T) {
 	}
 	if recorded.path != "/postings/unseen.json" {
 		t.Errorf("request path = %q, want /postings/unseen.json", recorded.path)
+	}
+}
+
+func TestMailViewSetAsideKeyMovesOpenThreadAndReturnsToImbox(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	msg := runCmd(v.HandleContentKey(keyPress("a")))
+	done, ok := msg.(postingActionDoneMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("set aside command returned %#v", msg)
+	}
+	if done.boxID != 2 || done.postingID != 100 || done.effect != postingActionRemove || !done.returnToImbox {
+		t.Errorf("action = %+v, want box 2, posting 100, remove, and return to Imbox", done)
+	}
+	if recorded.method != http.MethodPost || recorded.path != "/postings/moves.json" {
+		t.Errorf("request = %s %s, want POST /postings/moves.json", recorded.method, recorded.path)
+	}
+	if recorded.body.BoxID == nil || *recorded.body.BoxID != 3 {
+		t.Errorf("box_id = %v, want 3", recorded.body.BoxID)
+	}
+
+	imboxLoad, consumed := v.Update(done)
+	if !consumed || imboxLoad == nil || v.inThread || v.currentBoxID() != 1 {
+		t.Fatalf("view after Set Aside = consumed:%v cmd:%v inThread:%v box:%d", consumed, imboxLoad != nil, v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewPaperTrailFromFilteredImboxPreservesLoadedView(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 100, TopicID: 100, Name: "Invoice to file"},
+		{ID: 101, TopicID: 101, Name: "Invoice from Alice"},
+		{ID: 102, TopicID: 102, Name: "Weekend plans"},
+		{ID: 103, TopicID: 103, Name: "Invoice from Bob"},
+	})
+	v.setCurrentLimit(listLimit{field: listLimitSubject, query: "invoice"})
+	v.postingList.moveToVisible(0)
+	v.captureThreadReturnPlace(100)
+	v.inThread = true
+	v.topicPostingID = 100
+
+	done := runCmd(v.HandleContentKey(keyPress("p"))).(postingActionDoneMsg)
+	cmd, consumed := v.Update(done)
+	if !consumed {
+		t.Fatal("Paper Trail response was not consumed")
+	}
+	_ = cmd
+	if v.inThread || v.requests.loading {
+		t.Fatalf("filtered return = inThread:%v loading:%v", v.inThread, v.requests.loading)
+	}
+	if len(v.postingList.postings) != 3 || !v.postingList.limit.active() {
+		t.Fatalf("filtered list = postings:%d limit:%+v", len(v.postingList.postings), v.postingList.limit)
+	}
+	if v.postingList.visibleCount() != 2 {
+		t.Fatalf("visible filtered postings = %d, want 2", v.postingList.visibleCount())
+	}
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 101 {
+		t.Fatalf("cursor after filing = %+v, want neighboring filtered posting 101", selected)
+	}
+	if recorded.path != "/postings/moves.json" {
+		t.Fatalf("last request = %q", recorded.path)
+	}
+	for _, request := range recorded.requests {
+		if strings.HasPrefix(request, "GET /boxes/") {
+			t.Fatalf("filtered return unnecessarily reloaded Imbox: %v", recorded.requests)
+		}
 	}
 }
 
@@ -830,8 +1015,9 @@ func TestMailViewUnseenKeysRestoreSeenAndBubbledUpThreads(t *testing.T) {
 			v, recorded := mailWithTestServer(t, http.StatusNoContent)
 			v.postingList.postings[0].Seen = !testCase.bubbledUp
 			v.postingList.postings[0].BubbledUp = testCase.bubbledUp
-			v.postingList.resort()
-			v.postingList.cursor = v.postingIndex(100)
+			v.postingList.postings = partitionSections(v.postingList.postings)
+			v.postingList.rebuildProjectionPreservingCursor()
+			v.postingList.cursor = v.postingList.visiblePositionForRaw(v.postingIndex(100))
 
 			done, ok := runCmd(v.HandleContentKey(keyPress(testCase.key))).(postingActionDoneMsg)
 			if !ok || done.err != nil || done.effect != postingActionUnseen {
@@ -3265,7 +3451,7 @@ func TestMailViewHelpBindingsInThread(t *testing.T) {
 			keys[key] = true
 		}
 	}
-	for _, key := range []string{"r", "f", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
+	for _, key := range []string{"r", "f", "a", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
 		if !keys[key] {
 			t.Errorf("thread mode missing help binding %q: %v", key, bindings)
 		}
@@ -4091,6 +4277,18 @@ func TestMailViewHelpBindingsNamePreviouslySeen(t *testing.T) {
 	}
 	if hasHelpBinding(bindings, "9") {
 		t.Error("the seen screen help should not name 9")
+	}
+}
+
+func TestMailViewRefusesAPostingWithoutAThread(t *testing.T) {
+	v := mailWithPostings()
+	v.postingList.postings[0].TopicID = 0
+
+	if cmd := v.HandleContentKey(keyPress("enter")); cmd != nil {
+		t.Fatalf("opening a topicless posting returned command %v, want none", cmd)
+	}
+	if v.notice != "This item does not identify an email thread" || v.bundleActive || v.inThread {
+		t.Errorf("topicless open state = notice:%q bundle:%v thread:%v", v.notice, v.bundleActive, v.inThread)
 	}
 }
 

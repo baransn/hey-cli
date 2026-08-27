@@ -154,6 +154,7 @@ ACCOUNT & SYSTEM
   auth              Sign in, sign out, and check login status
   account           List and select linked mail accounts
   config            View and change settings
+  cache             Inspect and clear cached message bodies
   setup             Set up HEY for first use
   mcp               Serve HEY to MCP clients over stdio
   shell-completion  Set up tab completion for your shell
