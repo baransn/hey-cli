@@ -756,12 +756,15 @@ func (m *model) updateHelpBindings() {
 	var bindings []helpBinding
 
 	if m.mailAccountPicker {
-		bindings = []helpBinding{
-			{"↑↓", "account"},
-			{"enter", "switch"},
-			{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "cancel"},
+		bindings = resolvedHelpBindings(m.vc.keys,
+			tuikeymap.ActionAccountPickerPrevious,
+			tuikeymap.ActionAccountPickerNext,
+			tuikeymap.ActionAccountPickerSelect,
+		)
+		bindings = append(bindings,
+			helpBinding{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "cancel"},
 			quitHint,
-		}
+		)
 	} else if m.err != nil {
 		bindings = []helpBinding{
 			{"esc/q", "dismiss"},
@@ -772,10 +775,10 @@ func (m *model) updateHelpBindings() {
 	} else if m.activeView.InThread() {
 		extra := m.activeView.HelpBindings()
 		bindings = make([]helpBinding, 0, 3+len(extra))
-		bindings = append(bindings,
-			helpBinding{m.helpKeyRow(tuikeymap.ActionMailReaderLineUp, tuikeymap.ActionMailReaderLineDown), "scroll"},
-			helpBinding{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "back"},
-		)
+		if navigation, ok := m.detailNavigationHelp(); ok {
+			bindings = append(bindings, navigation)
+		}
+		bindings = append(bindings, helpBinding{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "back"})
 		bindings = append(bindings, extra...)
 		bindings = append(bindings, quitHint)
 	} else {
@@ -799,9 +802,8 @@ func (m *model) updateHelpBindings() {
 		case rowContent:
 			extra := m.activeView.HelpBindings()
 			bindings = make([]helpBinding, 0, 5+len(extra))
+			bindings = append(bindings, m.contentNavigationHelp()...)
 			bindings = append(bindings,
-				helpBinding{m.helpKeyRow(tuikeymap.ActionMailListPrevious, tuikeymap.ActionMailListNext), "navigate"},
-				helpBinding{m.vc.keys.Label(tuikeymap.ActionMailListOpen), "open"},
 				helpBinding{m.vc.keys.Label(tuikeymap.ActionFocusNext), "next row"},
 				helpBinding{m.vc.keys.Label(tuikeymap.ActionFocusPrevious), "prev row"},
 				quitHint,
@@ -844,6 +846,42 @@ func (m model) contentHeight() int {
 }
 
 // --- Help label helpers ---
+
+func (m model) detailNavigationHelp() (helpBinding, bool) {
+	var previous, next string
+	switch m.activeView {
+	case m.mailView:
+		previous, next = tuikeymap.ActionMailReaderLineUp, tuikeymap.ActionMailReaderLineDown
+	case m.contactsView:
+		previous, next = tuikeymap.ActionContactsDetailLineUp, tuikeymap.ActionContactsDetailLineDown
+	case m.journalView:
+		previous, next = tuikeymap.ActionJournalLineUp, tuikeymap.ActionJournalLineDown
+	default:
+		return helpBinding{}, false
+	}
+	label := m.helpKeyRow(previous, next)
+	return helpBinding{label, "scroll"}, label != ""
+}
+
+func (m model) contentNavigationHelp() []helpBinding {
+	var previous, next, open string
+	switch m.activeView {
+	case m.mailView:
+		previous, next, open = tuikeymap.ActionMailListPrevious, tuikeymap.ActionMailListNext, tuikeymap.ActionMailListOpen
+	case m.contactsView:
+		previous, next, open = tuikeymap.ActionContactsListPrevious, tuikeymap.ActionContactsListNext, tuikeymap.ActionContactsListOpen
+	default:
+		return nil
+	}
+	bindings := make([]helpBinding, 0, 2)
+	if label := m.helpKeyRow(previous, next); label != "" {
+		bindings = append(bindings, helpBinding{label, "navigate"})
+	}
+	if label := m.vc.keys.Label(open); label != "" {
+		bindings = append(bindings, helpBinding{label, "open"})
+	}
+	return bindings
+}
 
 // helpKeyDisplay turns one resolved alias into its help-bar spelling: the arrow-key
 // names render as glyphs the way the pre-registry help bar printed them, and every
@@ -1104,16 +1142,16 @@ func (m model) handleMailAccountKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mailAccountSwitching {
 		return m, nil
 	}
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	switch m.vc.keys.Action(tuikeymap.ContextAccountPicker, key) {
+	case tuikeymap.ActionAccountPickerPrevious:
 		if m.mailAccountCursor > 0 {
 			m.mailAccountCursor--
 		}
-	case tea.KeyDown:
+	case tuikeymap.ActionAccountPickerNext:
 		if m.mailAccountCursor < len(m.mailAccounts)-1 {
 			m.mailAccountCursor++
 		}
-	case tea.KeyEnter:
+	case tuikeymap.ActionAccountPickerSelect:
 		account := m.mailAccounts[m.mailAccountCursor]
 		if account.id == m.mailAccount.id {
 			m.mailAccountPicker = false

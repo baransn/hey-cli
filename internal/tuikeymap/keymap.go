@@ -7,22 +7,45 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 type Context string
 
 const (
-	ContextGlobal          Context = "global"
-	ContextSectionNav      Context = "navigation.section"
-	ContextSubnav          Context = "navigation.subnav"
-	ContextMailNav         Context = "mail.navigation"
-	ContextMailList        Context = "mail.list"
-	ContextMailReader      Context = "mail.reader"
-	ContextContactsList    Context = "contacts.list"
-	ContextContactsDetail  Context = "contacts.detail"
-	ContextScreenerList    Context = "screener.list"
-	ContextScreenerConfirm Context = "screener.confirm"
+	ContextGlobal                   Context = "global"
+	ContextSectionNav               Context = "navigation.section"
+	ContextSubnav                   Context = "navigation.subnav"
+	ContextMailNav                  Context = "mail.navigation"
+	ContextMailList                 Context = "mail.list"
+	ContextMailReader               Context = "mail.reader"
+	ContextContactsList             Context = "contacts.list"
+	ContextContactsDetail           Context = "contacts.detail"
+	ContextScreenerList             Context = "screener.list"
+	ContextScreenerConfirm          Context = "screener.confirm"
+	ContextAccountPicker            Context = "account_picker"
+	ContextCalendar                 Context = "calendar"
+	ContextJournal                  Context = "journal"
+	ContextMailMovePicker           Context = "mail.move_picker"
+	ContextMailLabelPicker          Context = "mail.label_picker"
+	ContextMailCollectionPicker     Context = "mail.collection_picker"
+	ContextMailCollectionMembership Context = "mail.collection_membership"
+	ContextMailLabelMembership      Context = "mail.label_membership"
+	ContextMailLabelCreate          Context = "mail.label_create"
+	ContextMailCoverPicker          Context = "mail.cover_picker"
+	ContextMailCompose              Context = "mail.compose"
+	ContextMailBulkReplyPreview     Context = "mail.bulk_reply.preview"
+	ContextMailBulkReplyCompose     Context = "mail.bulk_reply.compose"
+	ContextMailSearchForm           Context = "mail.search_form"
+	ContextMailReaderSearchForm     Context = "mail.reader_search_form"
+	ContextMailLimitForm            Context = "mail.limit_form"
+	ContextMailJumpForm             Context = "mail.jump_form"
+	ContextContactsForm             Context = "contacts.form"
+	ContextContactsNoteForm         Context = "contacts.note_form"
+	ContextCalendarHabitForm        Context = "calendar.habit_form"
+	ContextTimeCategories           Context = "calendar.time_categories"
+	ContextTimeCategoryForm         Context = "calendar.time_category_form"
 )
 
 const (
@@ -126,6 +149,16 @@ const (
 	ActionContactsDetailNote           = "contacts.detail.edit_note"
 	ActionContactsDetailHide           = "contacts.detail.hide"
 	ActionContactsDetailDeleteNote     = "contacts.detail.delete_note"
+	ActionContactsDetailLineDown       = "contacts.detail.line_down"
+	ActionContactsDetailLineUp         = "contacts.detail.line_up"
+	ActionContactsDetailPageDown       = "contacts.detail.page_down"
+	ActionContactsDetailPageUp         = "contacts.detail.page_up"
+	ActionContactsDetailHalfPageDown   = "contacts.detail.half_page_down"
+	ActionContactsDetailHalfPageUp     = "contacts.detail.half_page_up"
+	ActionContactsDetailGotoTop        = "contacts.detail.goto_top"
+	ActionContactsDetailGotoBottom     = "contacts.detail.goto_bottom"
+	ActionContactsDetailLeft           = "contacts.detail.left"
+	ActionContactsDetailRight          = "contacts.detail.right"
 
 	ActionScreenerNext             = "screener.next"
 	ActionScreenerPrevious         = "screener.previous"
@@ -142,6 +175,97 @@ const (
 	ActionScreenerClose            = "screener.close"
 	ActionScreenerConfirmClear     = "screener.confirm_clear"
 	ActionScreenerCancelClear      = "screener.cancel_clear"
+
+	ActionAccountPickerNext     = "account_picker.next"
+	ActionAccountPickerPrevious = "account_picker.previous"
+	ActionAccountPickerSelect   = "account_picker.select"
+
+	ActionCalendarLineDown       = "calendar.line_down"
+	ActionCalendarLineUp         = "calendar.line_up"
+	ActionCalendarPageDown       = "calendar.page_down"
+	ActionCalendarPageUp         = "calendar.page_up"
+	ActionCalendarHalfPageDown   = "calendar.half_page_down"
+	ActionCalendarHalfPageUp     = "calendar.half_page_up"
+	ActionCalendarGotoTop        = "calendar.goto_top"
+	ActionCalendarGotoBottom     = "calendar.goto_bottom"
+	ActionCalendarLeft           = "calendar.left"
+	ActionCalendarRight          = "calendar.right"
+	ActionCalendarNextView       = "calendar.next_view"
+	ActionCalendarTimeCategories = "calendar.time_categories"
+	ActionCalendarHabitAdd       = "calendar.habit.add"
+	ActionCalendarHabitPrevious  = "calendar.habit.previous"
+	ActionCalendarHabitNext      = "calendar.habit.next"
+	ActionCalendarHabitEdit      = "calendar.habit.edit"
+	ActionCalendarHabitDelete    = "calendar.habit.delete"
+
+	ActionJournalLineDown     = "journal.line_down"
+	ActionJournalLineUp       = "journal.line_up"
+	ActionJournalPageDown     = "journal.page_down"
+	ActionJournalPageUp       = "journal.page_up"
+	ActionJournalHalfPageDown = "journal.half_page_down"
+	ActionJournalHalfPageUp   = "journal.half_page_up"
+	ActionJournalGotoTop      = "journal.goto_top"
+	ActionJournalGotoBottom   = "journal.goto_bottom"
+	ActionJournalLeft         = "journal.left"
+	ActionJournalRight        = "journal.right"
+
+	ActionMailMovePickerNext               = "mail.move_picker.next"
+	ActionMailMovePickerPrevious           = "mail.move_picker.previous"
+	ActionMailMovePickerChoose             = "mail.move_picker.choose"
+	ActionMailLabelPickerNext              = "mail.label_picker.next"
+	ActionMailLabelPickerPrevious          = "mail.label_picker.previous"
+	ActionMailLabelPickerOpen              = "mail.label_picker.open"
+	ActionMailCollectionPickerNext         = "mail.collection_picker.next"
+	ActionMailCollectionPickerPrevious     = "mail.collection_picker.previous"
+	ActionMailCollectionPickerOpen         = "mail.collection_picker.open"
+	ActionMailCollectionMembershipNext     = "mail.collection_membership.next"
+	ActionMailCollectionMembershipPrevious = "mail.collection_membership.previous"
+	ActionMailCollectionMembershipToggle   = "mail.collection_membership.toggle"
+	ActionMailLabelMembershipNext          = "mail.label_membership.next"
+	ActionMailLabelMembershipPrevious      = "mail.label_membership.previous"
+	ActionMailLabelMembershipStage         = "mail.label_membership.stage"
+	ActionMailLabelMembershipSave          = "mail.label_membership.save"
+	ActionMailLabelCreateSave              = "mail.label_create.save"
+	ActionMailCoverPickerNext              = "mail.cover_picker.next"
+	ActionMailCoverPickerPrevious          = "mail.cover_picker.previous"
+	ActionMailCoverPickerChoose            = "mail.cover_picker.choose"
+	ActionMailComposeNextField             = "mail.compose.next_field"
+	ActionMailComposePreviousField         = "mail.compose.previous_field"
+	ActionMailComposeSnippets              = "mail.compose.snippets"
+	ActionMailComposeSend                  = "mail.compose.send"
+	ActionMailBulkReplyPreviewLineDown     = "mail.bulk_reply.preview.line_down"
+	ActionMailBulkReplyPreviewLineUp       = "mail.bulk_reply.preview.line_up"
+	ActionMailBulkReplyPreviewPageDown     = "mail.bulk_reply.preview.page_down"
+	ActionMailBulkReplyPreviewPageUp       = "mail.bulk_reply.preview.page_up"
+	ActionMailBulkReplyPreviewHalfPageDown = "mail.bulk_reply.preview.half_page_down"
+	ActionMailBulkReplyPreviewHalfPageUp   = "mail.bulk_reply.preview.half_page_up"
+	ActionMailBulkReplyPreviewGotoTop      = "mail.bulk_reply.preview.goto_top"
+	ActionMailBulkReplyPreviewGotoBottom   = "mail.bulk_reply.preview.goto_bottom"
+	ActionMailBulkReplyPreviewLeft         = "mail.bulk_reply.preview.left"
+	ActionMailBulkReplyPreviewRight        = "mail.bulk_reply.preview.right"
+	ActionMailBulkReplyPreviewWrite        = "mail.bulk_reply.preview.write"
+	ActionMailBulkReplySend                = "mail.bulk_reply.compose.send"
+	ActionMailSearchSubmit                 = "mail.search_form.submit"
+	ActionMailReaderSearchSubmit           = "mail.reader_search_form.submit"
+	ActionMailLimitNextField               = "mail.limit_form.next_field"
+	ActionMailLimitPreviousField           = "mail.limit_form.previous_field"
+	ActionMailLimitApply                   = "mail.limit_form.apply"
+	ActionMailJumpSubmit                   = "mail.jump_form.submit"
+
+	ActionContactsFormNextField          = "contacts.form.next_field"
+	ActionContactsFormPreviousField      = "contacts.form.previous_field"
+	ActionContactsFormSave               = "contacts.form.save"
+	ActionContactsNoteFormSave           = "contacts.note_form.save"
+	ActionCalendarHabitFormNextField     = "calendar.habit_form.next_field"
+	ActionCalendarHabitFormPreviousField = "calendar.habit_form.previous_field"
+	ActionCalendarHabitFormSave          = "calendar.habit_form.save"
+	ActionTimeCategoriesNext             = "calendar.time_categories.next"
+	ActionTimeCategoriesPrevious         = "calendar.time_categories.previous"
+	ActionTimeCategoriesCreate           = "calendar.time_categories.create"
+	ActionTimeCategoriesRename           = "calendar.time_categories.rename"
+	ActionTimeCategoriesDelete           = "calendar.time_categories.delete"
+	ActionTimeCategoriesClose            = "calendar.time_categories.close"
+	ActionTimeCategoryFormSave           = "calendar.time_category_form.save"
 )
 
 type Action struct {
@@ -254,6 +378,16 @@ var actions = []Action{
 	{Name: ActionContactsDetailNote, Context: ContextContactsDetail, Description: "edit note", Defaults: []string{"n"}},
 	{Name: ActionContactsDetailHide, Context: ContextContactsDetail, Description: "hide", Defaults: []string{"h"}},
 	{Name: ActionContactsDetailDeleteNote, Context: ContextContactsDetail, Description: "delete note", Defaults: []string{"x"}},
+	{Name: ActionContactsDetailLineDown, Context: ContextContactsDetail, Description: "line down", Defaults: []string{"down", "j"}},
+	{Name: ActionContactsDetailLineUp, Context: ContextContactsDetail, Description: "line up", Defaults: []string{"up", "k"}},
+	{Name: ActionContactsDetailPageDown, Context: ContextContactsDetail, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
+	{Name: ActionContactsDetailPageUp, Context: ContextContactsDetail, Description: "page up", Defaults: []string{"b", "pgup"}},
+	{Name: ActionContactsDetailHalfPageDown, Context: ContextContactsDetail, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
+	{Name: ActionContactsDetailHalfPageUp, Context: ContextContactsDetail, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
+	{Name: ActionContactsDetailGotoTop, Context: ContextContactsDetail, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionContactsDetailGotoBottom, Context: ContextContactsDetail, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionContactsDetailLeft, Context: ContextContactsDetail, Description: "left", Defaults: []string{"left"}},
+	{Name: ActionContactsDetailRight, Context: ContextContactsDetail, Description: "right", Defaults: []string{"right", "l"}},
 
 	{Name: ActionScreenerNext, Context: ContextScreenerList, Description: "next", Defaults: []string{"j", "down"}},
 	{Name: ActionScreenerPrevious, Context: ContextScreenerList, Description: "previous", Defaults: []string{"k", "up"}},
@@ -270,6 +404,97 @@ var actions = []Action{
 	{Name: ActionScreenerClose, Context: ContextScreenerList, Description: "back to mail", Defaults: []string{"q"}},
 	{Name: ActionScreenerConfirmClear, Context: ContextScreenerConfirm, Description: "clear all unscreened email", Defaults: []string{"y", "enter"}},
 	{Name: ActionScreenerCancelClear, Context: ContextScreenerConfirm, Description: "cancel", Defaults: []string{"n", "q"}},
+
+	{Name: ActionAccountPickerNext, Context: ContextAccountPicker, Description: "next account", Defaults: []string{"down", "j"}},
+	{Name: ActionAccountPickerPrevious, Context: ContextAccountPicker, Description: "previous account", Defaults: []string{"up", "k"}},
+	{Name: ActionAccountPickerSelect, Context: ContextAccountPicker, Description: "switch account", Defaults: []string{"enter"}},
+
+	{Name: ActionCalendarLineDown, Context: ContextCalendar, Description: "line down", Defaults: []string{"down", "j"}},
+	{Name: ActionCalendarLineUp, Context: ContextCalendar, Description: "line up", Defaults: []string{"up", "k"}},
+	{Name: ActionCalendarPageDown, Context: ContextCalendar, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
+	{Name: ActionCalendarPageUp, Context: ContextCalendar, Description: "page up", Defaults: []string{"b", "pgup"}},
+	{Name: ActionCalendarHalfPageDown, Context: ContextCalendar, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
+	{Name: ActionCalendarHalfPageUp, Context: ContextCalendar, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
+	{Name: ActionCalendarGotoTop, Context: ContextCalendar, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionCalendarGotoBottom, Context: ContextCalendar, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionCalendarLeft, Context: ContextCalendar, Description: "left", Defaults: []string{"left", "h"}},
+	{Name: ActionCalendarRight, Context: ContextCalendar, Description: "right", Defaults: []string{"right", "l"}},
+	{Name: ActionCalendarNextView, Context: ContextCalendar, Description: "next calendar view", Defaults: []string{"v"}},
+	{Name: ActionCalendarTimeCategories, Context: ContextCalendar, Description: "time categories", Defaults: []string{"c"}},
+	{Name: ActionCalendarHabitAdd, Context: ContextCalendar, Description: "create habit", Defaults: []string{"a"}},
+	{Name: ActionCalendarHabitPrevious, Context: ContextCalendar, Description: "previous habit", Defaults: []string{"["}},
+	{Name: ActionCalendarHabitNext, Context: ContextCalendar, Description: "next habit", Defaults: []string{"]"}},
+	{Name: ActionCalendarHabitEdit, Context: ContextCalendar, Description: "edit habit", Defaults: []string{"e"}},
+	{Name: ActionCalendarHabitDelete, Context: ContextCalendar, Description: "delete habit", Defaults: []string{"x"}},
+
+	{Name: ActionJournalLineDown, Context: ContextJournal, Description: "line down", Defaults: []string{"down", "j"}},
+	{Name: ActionJournalLineUp, Context: ContextJournal, Description: "line up", Defaults: []string{"up", "k"}},
+	{Name: ActionJournalPageDown, Context: ContextJournal, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
+	{Name: ActionJournalPageUp, Context: ContextJournal, Description: "page up", Defaults: []string{"b", "pgup"}},
+	{Name: ActionJournalHalfPageDown, Context: ContextJournal, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
+	{Name: ActionJournalHalfPageUp, Context: ContextJournal, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
+	{Name: ActionJournalGotoTop, Context: ContextJournal, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionJournalGotoBottom, Context: ContextJournal, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionJournalLeft, Context: ContextJournal, Description: "left", Defaults: []string{"left", "h"}},
+	{Name: ActionJournalRight, Context: ContextJournal, Description: "right", Defaults: []string{"right", "l"}},
+
+	{Name: ActionMailMovePickerNext, Context: ContextMailMovePicker, Description: "next destination", Defaults: []string{"down", "j"}},
+	{Name: ActionMailMovePickerPrevious, Context: ContextMailMovePicker, Description: "previous destination", Defaults: []string{"up", "k"}},
+	{Name: ActionMailMovePickerChoose, Context: ContextMailMovePicker, Description: "move", Defaults: []string{"enter"}},
+	{Name: ActionMailLabelPickerNext, Context: ContextMailLabelPicker, Description: "next label", Defaults: []string{"down", "j"}},
+	{Name: ActionMailLabelPickerPrevious, Context: ContextMailLabelPicker, Description: "previous label", Defaults: []string{"up", "k"}},
+	{Name: ActionMailLabelPickerOpen, Context: ContextMailLabelPicker, Description: "open", Defaults: []string{"enter"}},
+	{Name: ActionMailCollectionPickerNext, Context: ContextMailCollectionPicker, Description: "next collection", Defaults: []string{"down", "j"}},
+	{Name: ActionMailCollectionPickerPrevious, Context: ContextMailCollectionPicker, Description: "previous collection", Defaults: []string{"up", "k"}},
+	{Name: ActionMailCollectionPickerOpen, Context: ContextMailCollectionPicker, Description: "open", Defaults: []string{"enter"}},
+	{Name: ActionMailCollectionMembershipNext, Context: ContextMailCollectionMembership, Description: "next collection", Defaults: []string{"down", "j"}},
+	{Name: ActionMailCollectionMembershipPrevious, Context: ContextMailCollectionMembership, Description: "previous collection", Defaults: []string{"up", "k"}},
+	{Name: ActionMailCollectionMembershipToggle, Context: ContextMailCollectionMembership, Description: "toggle", Defaults: []string{"enter"}},
+	{Name: ActionMailLabelMembershipNext, Context: ContextMailLabelMembership, Description: "next label", Defaults: []string{"down", "j"}},
+	{Name: ActionMailLabelMembershipPrevious, Context: ContextMailLabelMembership, Description: "previous label", Defaults: []string{"up", "k"}},
+	{Name: ActionMailLabelMembershipStage, Context: ContextMailLabelMembership, Description: "stage", Defaults: []string{"space"}},
+	{Name: ActionMailLabelMembershipSave, Context: ContextMailLabelMembership, Description: "save", Defaults: []string{"enter"}},
+	{Name: ActionMailLabelCreateSave, Context: ContextMailLabelCreate, Description: "create and apply", Defaults: []string{"enter"}},
+	{Name: ActionMailCoverPickerNext, Context: ContextMailCoverPicker, Description: "next cover", Defaults: []string{"down", "j"}},
+	{Name: ActionMailCoverPickerPrevious, Context: ContextMailCoverPicker, Description: "previous cover", Defaults: []string{"up", "k"}},
+	{Name: ActionMailCoverPickerChoose, Context: ContextMailCoverPicker, Description: "cover", Defaults: []string{"enter"}},
+	{Name: ActionMailComposeNextField, Context: ContextMailCompose, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionMailComposePreviousField, Context: ContextMailCompose, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionMailComposeSnippets, Context: ContextMailCompose, Description: "snippets", Defaults: []string{"ctrl+t"}},
+	{Name: ActionMailComposeSend, Context: ContextMailCompose, Description: "send", Defaults: []string{"ctrl+s"}},
+	{Name: ActionMailBulkReplyPreviewLineDown, Context: ContextMailBulkReplyPreview, Description: "line down", Defaults: []string{"down", "j"}},
+	{Name: ActionMailBulkReplyPreviewLineUp, Context: ContextMailBulkReplyPreview, Description: "line up", Defaults: []string{"up", "k"}},
+	{Name: ActionMailBulkReplyPreviewPageDown, Context: ContextMailBulkReplyPreview, Description: "page down", Defaults: []string{"space", "f", "pgdown"}},
+	{Name: ActionMailBulkReplyPreviewPageUp, Context: ContextMailBulkReplyPreview, Description: "page up", Defaults: []string{"b", "pgup"}},
+	{Name: ActionMailBulkReplyPreviewHalfPageDown, Context: ContextMailBulkReplyPreview, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
+	{Name: ActionMailBulkReplyPreviewHalfPageUp, Context: ContextMailBulkReplyPreview, Description: "half page up", Defaults: []string{"u", "ctrl+u"}},
+	{Name: ActionMailBulkReplyPreviewGotoTop, Context: ContextMailBulkReplyPreview, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionMailBulkReplyPreviewGotoBottom, Context: ContextMailBulkReplyPreview, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionMailBulkReplyPreviewLeft, Context: ContextMailBulkReplyPreview, Description: "left", Defaults: []string{"left", "h"}},
+	{Name: ActionMailBulkReplyPreviewRight, Context: ContextMailBulkReplyPreview, Description: "right", Defaults: []string{"right", "l"}},
+	{Name: ActionMailBulkReplyPreviewWrite, Context: ContextMailBulkReplyPreview, Description: "write reply", Defaults: []string{"enter"}},
+	{Name: ActionMailBulkReplySend, Context: ContextMailBulkReplyCompose, Description: "send to all", Defaults: []string{"ctrl+s"}},
+	{Name: ActionMailSearchSubmit, Context: ContextMailSearchForm, Description: "search", Defaults: []string{"enter"}},
+	{Name: ActionMailReaderSearchSubmit, Context: ContextMailReaderSearchForm, Description: "search", Defaults: []string{"enter"}},
+	{Name: ActionMailLimitNextField, Context: ContextMailLimitForm, Description: "next field", Defaults: []string{"tab"}},
+	{Name: ActionMailLimitPreviousField, Context: ContextMailLimitForm, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionMailLimitApply, Context: ContextMailLimitForm, Description: "apply", Defaults: []string{"enter"}},
+	{Name: ActionMailJumpSubmit, Context: ContextMailJumpForm, Description: "jump", Defaults: []string{"enter"}},
+
+	{Name: ActionContactsFormNextField, Context: ContextContactsForm, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionContactsFormPreviousField, Context: ContextContactsForm, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionContactsFormSave, Context: ContextContactsForm, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionContactsNoteFormSave, Context: ContextContactsNoteForm, Description: "save note", Defaults: []string{"ctrl+s"}},
+	{Name: ActionCalendarHabitFormNextField, Context: ContextCalendarHabitForm, Description: "next field", Defaults: []string{"tab", "enter"}},
+	{Name: ActionCalendarHabitFormPreviousField, Context: ContextCalendarHabitForm, Description: "previous field", Defaults: []string{"shift+tab"}},
+	{Name: ActionCalendarHabitFormSave, Context: ContextCalendarHabitForm, Description: "save", Defaults: []string{"ctrl+s"}},
+	{Name: ActionTimeCategoriesNext, Context: ContextTimeCategories, Description: "next category", Defaults: []string{"down", "j"}},
+	{Name: ActionTimeCategoriesPrevious, Context: ContextTimeCategories, Description: "previous category", Defaults: []string{"up", "k"}},
+	{Name: ActionTimeCategoriesCreate, Context: ContextTimeCategories, Description: "new", Defaults: []string{"n"}},
+	{Name: ActionTimeCategoriesRename, Context: ContextTimeCategories, Description: "rename", Defaults: []string{"enter", "r"}},
+	{Name: ActionTimeCategoriesDelete, Context: ContextTimeCategories, Description: "delete", Defaults: []string{"x"}},
+	{Name: ActionTimeCategoriesClose, Context: ContextTimeCategories, Description: "back", Defaults: []string{"q"}},
+	{Name: ActionTimeCategoryFormSave, Context: ContextTimeCategoryForm, Description: "save", Defaults: []string{"enter"}},
 }
 
 type Map struct {
@@ -319,7 +544,7 @@ func Resolve(overrides map[string][]string) (Map, error) {
 	for _, name := range names {
 		action, ok := catalog[name]
 		if !ok {
-			return Map{}, fmt.Errorf("unknown TUI action %q", name)
+			return Map{}, fmt.Errorf("unknown TUI action %q; run 'hey config keys defaults' to list supported actions", name)
 		}
 		keys := slices.Clone(overrides[name])
 		if action.Required && len(keys) == 0 {
@@ -371,6 +596,9 @@ var activeContextSets = [][]Context{
 	{ContextGlobal, ContextMailNav, ContextMailReader},
 	{ContextGlobal, ContextContactsList},
 	{ContextGlobal, ContextContactsDetail},
+	{ContextGlobal, ContextAccountPicker},
+	{ContextGlobal, ContextCalendar},
+	{ContextGlobal, ContextJournal},
 }
 
 func ValidateKey(key string) error {
@@ -380,8 +608,11 @@ func ValidateKey(key string) error {
 	if key == "esc" || key == "escape" || key == "ctrl+c" {
 		return fmt.Errorf("key %q is reserved", key)
 	}
-	if utf8.RuneCountInString(key) == 1 && !strings.ContainsAny(key, " \t\r\n") {
-		return nil
+	if utf8.RuneCountInString(key) == 1 {
+		r, _ := utf8.DecodeRuneInString(key)
+		if unicode.IsGraphic(r) && !unicode.IsSpace(r) && !isBidiControl(r) {
+			return nil
+		}
 	}
 	named := map[string]bool{
 		"up": true, "down": true, "left": true, "right": true,
@@ -399,6 +630,19 @@ func ValidateKey(key string) error {
 		}
 	}
 	return fmt.Errorf("unsupported key %q", key)
+}
+
+func isBidiControl(r rune) bool {
+	switch {
+	case r == 0x061c, r == 0x200e, r == 0x200f:
+		return true
+	case r >= 0x202a && r <= 0x202e:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	default:
+		return false
+	}
 }
 
 func CanonicalKey(key string) string {

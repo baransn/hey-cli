@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/mail"
@@ -114,6 +115,317 @@ func TestScreenerRemapDrivesDecisionAndHelp(t *testing.T) {
 	if !hasHelpBinding(v.HelpBindings(), "z") {
 		t.Errorf("screener help omitted the remapped alias: %v", v.HelpBindings())
 	}
+}
+
+func TestCalendarRemapRetiresOldShortcut(t *testing.T) {
+	v := calendarWithRecordings()
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionCalendarNextView: {"z"},
+	})
+	before := v.viewMode
+	v.HandleContentKey(keyPress("v"))
+	if v.viewMode != before {
+		t.Error("the retired calendar-view key still changed views")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if v.viewMode == before {
+		t.Error("the remapped calendar-view key did not change views")
+	}
+	if !hasHelpBinding(v.HelpBindings(), "z") {
+		t.Errorf("calendar help omitted the remapped alias: %v", v.HelpBindings())
+	}
+}
+
+func TestContactDetailViewportRemapRetiresOldShortcut(t *testing.T) {
+	v := newContactsView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionContactsDetailLineDown: {"z"},
+	})
+	v.inDetail = true
+	v.detailView.SetWidth(40)
+	v.detailView.SetHeight(2)
+	v.detailView.SetContent(strings.Repeat("line\n", 20))
+
+	v.HandleContentKey(keyPress("j"))
+	if v.detailView.YOffset() != 0 {
+		t.Error("the retired contact-detail line-down key still scrolled")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if v.detailView.YOffset() != 1 {
+		t.Errorf("remapped contact-detail line-down offset = %d", v.detailView.YOffset())
+	}
+}
+
+func TestAccountPickerRemapRetiresOldShortcut(t *testing.T) {
+	m := testModel()
+	m.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionAccountPickerNext: {"z"},
+	})
+	m.mailAccountPicker = true
+	m.mailAccounts = []mailAccountChoice{{label: "All Accounts"}, {id: 9, label: "jane@example.com"}}
+
+	updated, _ := m.handleMailAccountKey(keyPress("j"))
+	m = updated.(model)
+	if m.mailAccountCursor != 0 {
+		t.Error("the retired account-picker key still moved the cursor")
+	}
+	updated, _ = m.handleMailAccountKey(keyPress("z"))
+	m = updated.(model)
+	if m.mailAccountCursor != 1 {
+		t.Error("the remapped account-picker key did not move the cursor")
+	}
+}
+
+func TestMailPickerRemapsRetireOldNavigationKeys(t *testing.T) {
+	sources := []mail.Source{
+		{ID: 1, Kind: mail.KindBox, BoxKind: hey.BoxKindImbox, Name: "Imbox"},
+		{ID: 2, Kind: mail.KindBox, BoxKind: hey.BoxKindFeed, Name: "The Feed"},
+		{ID: 3, Kind: mail.KindBox, BoxKind: hey.BoxKindTrail, Name: "Paper Trail"},
+		{ID: 11, Kind: mail.KindFolder, Name: "Receipts"},
+		{ID: 12, Kind: mail.KindFolder, Name: "Travel"},
+		{ID: 21, Kind: mail.KindCollection, Name: "Kitchen"},
+		{ID: 22, Kind: mail.KindCollection, Name: "Project Apollo"},
+	}
+	posting := mail.Posting{ID: 100, TopicID: 100}
+	tests := []struct {
+		name   string
+		action string
+		open   func() (modal, func() int)
+	}{
+		{"move", tuikeymap.ActionMailMovePickerNext, func() (modal, func() int) {
+			picker := newMovePicker(posting, sources, sources[0])
+			return picker, func() int { return picker.cursor }
+		}},
+		{"labels", tuikeymap.ActionMailLabelPickerNext, func() (modal, func() int) {
+			picker := newLabelPicker(sources, 0)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"collection navigation", tuikeymap.ActionMailCollectionPickerNext, func() (modal, func() int) {
+			picker := newCollectionNavPicker(sources, 0)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"collection membership", tuikeymap.ActionMailCollectionMembershipNext, func() (modal, func() int) {
+			picker := newCollectionMembershipPicker(posting, sources)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"label membership", tuikeymap.ActionMailLabelMembershipNext, func() (modal, func() int) {
+			picker := newFolderPicker([]mail.Posting{posting}, sources)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"cover", tuikeymap.ActionMailCoverPickerNext, func() (modal, func() int) {
+			picker := newCoverPicker(coverNone)
+			return picker, func() int { return picker.cursor }
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			view := newMailView(testVC())
+			view.vc.keys = remappedKeys(t, map[string][]string{testCase.action: {"z"}})
+			picker, cursor := testCase.open()
+			_, _ = picker.handleKey(view, keyPress("down"))
+			if cursor() != 0 {
+				t.Error("the retired down key still moved the picker")
+			}
+			_, _ = picker.handleKey(view, keyPress("z"))
+			if cursor() != 1 {
+				t.Error("the remapped picker key did not move the cursor")
+			}
+			if !hasHelpBinding(picker.helpBindings(view), "z") {
+				t.Errorf("picker help omitted the remapped alias: %v", picker.helpBindings(view))
+			}
+		})
+	}
+}
+
+func TestTextFormSubmitRemapsRetireOldShortcuts(t *testing.T) {
+	t.Run("compose", func(t *testing.T) {
+		view := newMailView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailComposeSend: {"z"}})
+		form := newComposeForm(composeNew, view.vc.styles)
+		form.inputs[fieldTo].SetValue("jane@example.com")
+		form.inputs[fieldSubject].SetValue("Quarterly planning")
+		form.body.SetValue("Here is the update.")
+		_, _ = form.handleKey(view, ctrlS())
+		if form.sending {
+			t.Error("the retired compose submit key still sent")
+		}
+		cmd, _ := form.handleKey(view, keyPress("z"))
+		if !form.sending || cmd == nil {
+			t.Error("the remapped compose submit key did not send")
+		}
+		if !hasHelpBinding(form.helpBindings(view), "z") {
+			t.Errorf("compose help omitted the remapped key: %v", form.helpBindings(view))
+		}
+	})
+
+	t.Run("contact", func(t *testing.T) {
+		keys := remappedKeys(t, map[string][]string{tuikeymap.ActionContactsFormSave: {"z"}})
+		form := newContactForm(contactFormAdd, Contact{}, newStyles())
+		form.inputs[contactFieldName].SetValue("Jane Doe")
+		form.inputs[contactFieldEmail].SetValue("jane@example.com")
+		_, submit := form.handleKey(keys, ctrlS())
+		if submit || form.saving {
+			t.Error("the retired contact submit key still saved")
+		}
+		_, submit = form.handleKey(keys, keyPress("z"))
+		if !submit || !form.saving {
+			t.Error("the remapped contact submit key did not save")
+		}
+	})
+
+	t.Run("contact note", func(t *testing.T) {
+		keys := remappedKeys(t, map[string][]string{tuikeymap.ActionContactsNoteFormSave: {"z"}})
+		form := newContactNoteForm(7, "Private note", newStyles())
+		_, submit := form.handleKey(keys, ctrlS())
+		if submit || form.saving {
+			t.Error("the retired note submit key still saved")
+		}
+		_, submit = form.handleKey(keys, keyPress("z"))
+		if !submit || !form.saving {
+			t.Error("the remapped note submit key did not save")
+		}
+	})
+
+	t.Run("habit", func(t *testing.T) {
+		keys := remappedKeys(t, map[string][]string{tuikeymap.ActionCalendarHabitFormSave: {"z"}})
+		form := newHabitForm(habitFormCreate, Recording{}, newStyles())
+		form.name.SetValue("Morning strength training")
+		_, submit := form.handleKey(keys, ctrlS())
+		if submit || form.saving {
+			t.Error("the retired habit submit key still saved")
+		}
+		_, submit = form.handleKey(keys, keyPress("z"))
+		if !submit || !form.saving {
+			t.Error("the remapped habit submit key did not save")
+		}
+	})
+}
+
+func TestCommandFormRemapsRetireOldEnterKeys(t *testing.T) {
+	t.Run("mail search", func(t *testing.T) {
+		view := newMailView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailSearchSubmit: {"z"}})
+		form := newMailSearchForm("Quarterly planning", view.vc.styles)
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired search submit key closed the form")
+		}
+		if cmd, stays := form.handleKey(view, keyPress("z")); stays || cmd == nil {
+			t.Error("the remapped search submit key did not submit")
+		}
+	})
+
+	t.Run("reader search", func(t *testing.T) {
+		view := newMailView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailReaderSearchSubmit: {"z"}})
+		form := newReaderSearchForm("planning", view.vc.styles)
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired reader-search key closed the form")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped reader-search key did not apply")
+		}
+	})
+
+	t.Run("jump", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailJumpSubmit: {"z"}})
+		form := newListJumpForm()
+		form.input.SetValue("1")
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired jump key closed the form")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped jump key did not submit")
+		}
+	})
+
+	t.Run("limit", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{
+			tuikeymap.ActionMailLimitApply:     {"z"},
+			tuikeymap.ActionMailLimitNextField: {"N"},
+		})
+		form := newListLimitForm(listLimit{})
+		form.input.SetValue("planning")
+		if _, stays := form.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired limit apply key closed the form")
+		}
+		before := form.field
+		_, _ = form.handleKey(view, keyPress("N"))
+		if form.field == before {
+			t.Error("the remapped limit field key did not cycle")
+		}
+		if _, stays := form.handleKey(view, keyPress("z")); stays {
+			t.Error("the remapped limit apply key did not submit")
+		}
+	})
+}
+
+func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
+	t.Run("bulk reply", func(t *testing.T) {
+		view := newMailView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{
+			tuikeymap.ActionMailBulkReplyPreviewWrite: {"z"},
+			tuikeymap.ActionMailBulkReplySend:         {"z"},
+		})
+		form := newBulkReplyForm([]int64{100}, &generated.BulkReplyDraft{}, false, view.vc.styles)
+		_, _ = form.handleKey(view, keyPress("enter"))
+		if form.composing {
+			t.Error("the retired bulk-preview key still opened the editor")
+		}
+		_, _ = form.handleKey(view, keyPress("z"))
+		if !form.composing {
+			t.Fatal("the remapped bulk-preview key did not open the editor")
+		}
+		form.body.SetValue("Here is the update.")
+		_, _ = form.handleKey(view, ctrlS())
+		if form.sending {
+			t.Error("the retired bulk-send key still sent")
+		}
+		cmd, _ := form.handleKey(view, keyPress("z"))
+		if !form.sending || cmd == nil {
+			t.Error("the remapped bulk-send key did not send")
+		}
+	})
+
+	t.Run("label create", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailLabelCreateSave: {"z"}})
+		picker := newFolderPicker([]mail.Posting{{ID: 100}}, nil)
+		picker.creating = true
+		picker.input.SetValue("Receipts")
+		if _, stays := picker.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired label-create key closed the form")
+		}
+		if cmd, stays := picker.handleKey(view, keyPress("z")); stays || cmd == nil {
+			t.Error("the remapped label-create key did not submit")
+		}
+	})
+
+	t.Run("time categories", func(t *testing.T) {
+		view := newCalendarView(testVC())
+		view.vc.keys = remappedKeys(t, map[string][]string{
+			tuikeymap.ActionTimeCategoriesCreate: {"z"},
+			tuikeymap.ActionTimeCategoryFormSave: {"z"},
+		})
+		view.timeTrackCategories = newTimeTrackCategoryManager()
+		view.HandleContentKey(keyPress("n"))
+		if view.timeTrackCategories.mode != timeTrackCategoryBrowse {
+			t.Error("the retired category-create key still opened the form")
+		}
+		view.HandleContentKey(keyPress("z"))
+		if view.timeTrackCategories.mode != timeTrackCategoryCreate {
+			t.Fatal("the remapped category-create key did not open the form")
+		}
+		view.timeTrackCategories.input.SetValue("Client work")
+		view.HandleContentKey(keyPress("enter"))
+		if view.timeTrackCategories.mode != timeTrackCategoryCreate {
+			t.Error("the retired category-save key closed the form")
+		}
+		if cmd := view.HandleContentKey(keyPress("z")); cmd == nil || view.timeTrackCategories.mode != timeTrackCategoryBrowse {
+			t.Error("the remapped category-save key did not submit")
+		}
+	})
 }
 
 func TestReaderHelpShowsEveryConfiguredAlias(t *testing.T) {

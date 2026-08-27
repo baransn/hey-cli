@@ -10,6 +10,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // isOrganizedMailSource reports whether a source is one of the reader's own ways of
@@ -251,7 +252,7 @@ func (p *folderPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, 
 		return nil, false
 	}
 	if p.creating {
-		if msg.Key().Code == tea.KeyEnter {
+		if view.vc.keys.Action(tuikeymap.ContextMailLabelCreate, msg.String()) == tuikeymap.ActionMailLabelCreateSave {
 			name, ok := p.createName()
 			if !ok {
 				return nil, true
@@ -261,8 +262,8 @@ func (p *folderPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, 
 		return p.update(msg), true
 	}
 
-	switch msg.Key().Code {
-	case tea.KeySpace:
+	switch view.vc.keys.Action(tuikeymap.ContextMailLabelMembership, msg.String()) {
+	case tuikeymap.ActionMailLabelMembershipStage:
 		selection := p.selected()
 		if selection == nil {
 			return nil, true
@@ -276,10 +277,18 @@ func (p *folderPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, 
 			p.toggleRemoveAll()
 		}
 		return nil, true
-	case tea.KeyEnter:
+	case tuikeymap.ActionMailLabelMembershipSave:
 		return view.applyFolderChanges(p.changes(), len(p.postings)), false
+	case tuikeymap.ActionMailLabelMembershipPrevious:
+		if p.cursor > 0 {
+			p.cursor--
+		}
+	case tuikeymap.ActionMailLabelMembershipNext:
+		if p.cursor < len(p.choices())-1 {
+			p.cursor++
+		}
 	}
-	p.moveCursor(msg)
+	p.ensureVisible()
 	return nil, true
 }
 
@@ -310,20 +319,6 @@ func (p *folderPicker) update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	p.input, cmd = p.input.Update(msg)
 	return cmd
-}
-
-func (p *folderPicker) moveCursor(msg tea.KeyPressMsg) {
-	switch msg.Key().Code {
-	case tea.KeyUp:
-		if p.cursor > 0 {
-			p.cursor--
-		}
-	case tea.KeyDown:
-		if p.cursor < len(p.choices())-1 {
-			p.cursor++
-		}
-	}
-	p.ensureVisible()
 }
 
 func (p *folderPicker) resize(width, height int) {
@@ -416,9 +411,16 @@ func (p *folderPicker) view(styles styles, width int) string {
 	return b.String()
 }
 
-func (p *folderPicker) helpBindings() []helpBinding {
+func (p *folderPicker) helpBindings(view *mailView) []helpBinding {
 	if p.creating {
-		return []helpBinding{{"enter", "create and apply"}, {"esc", "back"}}
+		bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailLabelCreateSave)
+		return append(bindings, helpBinding{"esc", "back"})
 	}
-	return []helpBinding{{"↑↓", "select"}, {"space", "stage"}, {"enter", "save"}, {"esc", "discard"}}
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailLabelMembershipPrevious,
+		tuikeymap.ActionMailLabelMembershipNext,
+		tuikeymap.ActionMailLabelMembershipStage,
+		tuikeymap.ActionMailLabelMembershipSave,
+	)
+	return append(bindings, helpBinding{"esc", "discard"})
 }

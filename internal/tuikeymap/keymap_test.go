@@ -86,13 +86,13 @@ func TestRequiredActionCannotBeUnbound(t *testing.T) {
 
 func TestUnknownActionIsAnError(t *testing.T) {
 	_, err := Resolve(map[string][]string{"mail.list.teleport": {"t"}})
-	if err == nil || !strings.Contains(err.Error(), "unknown TUI action") {
-		t.Fatalf("error = %v, want unknown action", err)
+	if err == nil || !strings.Contains(err.Error(), "unknown TUI action") || !strings.Contains(err.Error(), "hey config keys defaults") {
+		t.Fatalf("error = %v, want unknown action with catalog hint", err)
 	}
 }
 
 func TestInvalidKeysAreErrors(t *testing.T) {
-	for _, key := range []string{"", "esc", "escape", "ctrl+c", "alt+x", "up down", "0x1b"} {
+	for _, key := range []string{"", "esc", "escape", "ctrl+c", "alt+x", "up down", "0x1b", "\x1b", "\u009b", "\u202e", "\u200d"} {
 		t.Run(key, func(t *testing.T) {
 			_, err := Resolve(map[string][]string{ActionMailListNext: {key}})
 			if err == nil {

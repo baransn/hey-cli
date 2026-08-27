@@ -8,6 +8,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 const maxJumpPages = 10
@@ -165,8 +167,8 @@ func (v *mailView) adoptPageForJump(search bool) {
 	}
 }
 
-// listJumpForm is deliberately a small application modal rather than another configurable
-// editor context. Escape and Enter have fixed meanings; Bubbles owns ordinary editing.
+// listJumpForm is a small application modal. Escape remains hardwired; the submit
+// action is configurable and Bubbles owns ordinary editing.
 type listJumpForm struct {
 	input  textinput.Model
 	status string
@@ -189,10 +191,10 @@ func (f *listJumpForm) resize(width, _ int) {
 }
 
 func (f *listJumpForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	if view.vc.keys.Action(tuikeymap.ContextMailJumpForm, msg.String()) == tuikeymap.ActionMailJumpSubmit {
 		target, err := strconv.Atoi(f.input.Value())
 		if err != nil || target <= 0 {
 			f.status = "Enter a positive message number"
@@ -229,11 +231,9 @@ func isDecimal(value string) bool {
 	return true
 }
 
-func (f *listJumpForm) helpBindings() []helpBinding {
-	return []helpBinding{
-		{"enter", "jump"},
-		{"esc", "cancel"},
-	}
+func (f *listJumpForm) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailJumpSubmit)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *listJumpForm) restyle(styles) {}

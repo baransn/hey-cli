@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	habitvalues "github.com/basecamp/hey-cli/internal/habit"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type habitFormMode int
@@ -141,18 +142,18 @@ func (f *habitForm) validate() string {
 	return ""
 }
 
-func (f *habitForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *habitForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	switch keys.Action(tuikeymap.ContextCalendarHabitForm, msg.String()) {
+	case tuikeymap.ActionCalendarHabitFormPreviousField:
 		f.focus = (f.focus + habitFieldCount - 1) % habitFieldCount
 		return f.focusCurrent(), false
-	case msg.Key().Code == tea.KeyTab || msg.Key().Code == tea.KeyEnter:
+	case tuikeymap.ActionCalendarHabitFormNextField:
 		f.focus = (f.focus + 1) % habitFieldCount
 		return f.focusCurrent(), false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionCalendarHabitFormSave:
 		if problem := f.validate(); problem != "" {
 			f.status = problem
 			f.isError = true
@@ -206,15 +207,19 @@ func (f *habitForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *habitForm) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"tab", "next field"}}
+func (f *habitForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarHabitFormNextField,
+		tuikeymap.ActionCalendarHabitFormPreviousField,
+	)
 	switch f.focus {
 	case habitFieldIcon, habitFieldColor:
 		bindings = append(bindings, helpBinding{"←→", "choose"})
 	case habitFieldDays:
 		bindings = append(bindings, helpBinding{"←→", "day"}, helpBinding{"space", "toggle"})
 	}
-	return append(bindings, helpBinding{"ctrl+s", "save"}, helpBinding{"esc", "cancel"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarHabitFormSave)...)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *habitForm) title() string {

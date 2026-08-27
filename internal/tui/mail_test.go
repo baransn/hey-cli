@@ -3217,7 +3217,7 @@ func TestMailViewHelpBindingsInMovePicker(t *testing.T) {
 	v.HandleContentKey(keyPress("v"))
 
 	bindings := v.HelpBindings()
-	if len(bindings) != 3 || bindings[0].key != "↑↓" || bindings[1].key != "enter" || bindings[2].key != "esc" {
+	if len(bindings) != 4 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "enter" || bindings[3].key != "esc" {
 		t.Errorf("move picker help = %v", bindings)
 	}
 }
@@ -3227,7 +3227,7 @@ func TestMailViewHelpBindingsInFolderPicker(t *testing.T) {
 	v.HandleContentKey(keyPress("y"))
 
 	bindings := v.HelpBindings()
-	if len(bindings) != 4 || bindings[0].key != "↑↓" || bindings[1].key != "space" || bindings[2].key != "enter" || bindings[3].key != "esc" {
+	if len(bindings) != 5 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "space" || bindings[3].key != "enter" || bindings[4].key != "esc" {
 		t.Errorf("folder picker help = %v", bindings)
 	}
 }

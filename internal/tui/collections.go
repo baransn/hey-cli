@@ -9,6 +9,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // collectionNavPicker chooses a collection to open from the Collections tab.
@@ -43,16 +44,24 @@ func (p *collectionNavPicker) selectedSourceIndex() int {
 }
 
 func (p *collectionNavPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailCollectionPicker, msg.String()) {
+	case tuikeymap.ActionMailCollectionPickerOpen:
 		if index := p.selectedSourceIndex(); index >= 0 {
 			return view.switchBox(index), false
 		}
 		return nil, false
+	case tuikeymap.ActionMailCollectionPickerPrevious:
+		if p.cursor > 0 {
+			p.cursor--
+		}
+	case tuikeymap.ActionMailCollectionPickerNext:
+		if p.cursor < len(p.sourceIndexes)-1 {
+			p.cursor++
+		}
 	}
-	p.update(msg)
 	return nil, true
 }
 
@@ -60,16 +69,17 @@ func (p *collectionNavPicker) draw(view *mailView) string {
 	return p.overlay(view.listView(), view.vc.width, view.vc.height)
 }
 
-func (p *collectionNavPicker) update(msg tea.KeyPressMsg) {
-	p.cursor = stepListCursor(p.cursor, len(p.sourceIndexes), msg)
-}
-
 func (p *collectionNavPicker) overlay(base string, width, height int) string {
 	return overlayModal(base, framedList("Collections", p.names, p.cursor, width, height), width, height)
 }
 
-func (p *collectionNavPicker) helpBindings() []helpBinding {
-	return []helpBinding{{"↑/↓", "choose"}, {"enter", "open"}, {"esc", "cancel"}}
+func (p *collectionNavPicker) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailCollectionPickerPrevious,
+		tuikeymap.ActionMailCollectionPickerNext,
+		tuikeymap.ActionMailCollectionPickerOpen,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 // collectionMembershipPicker toggles the selected thread in an existing collection.
@@ -110,10 +120,11 @@ func (p *collectionMembershipPicker) postingHasCollection(collectionID int64) bo
 }
 
 func (p *collectionMembershipPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailCollectionMembership, msg.String()) {
+	case tuikeymap.ActionMailCollectionMembershipToggle:
 		collection := p.selected()
 		if collection == nil {
 			return nil, true
@@ -127,27 +138,21 @@ func (p *collectionMembershipPicker) handleKey(view *mailView, msg tea.KeyPressM
 			return view.removePostingFromCollection(p.posting.ID, topicID, *collection), false
 		}
 		return view.addPostingToCollection(p.posting.ID, topicID, *collection), false
-	}
-	p.update(msg)
-	return nil, true
-}
-
-func (p *collectionMembershipPicker) draw(view *mailView) string {
-	return p.view(view.vc.styles, view.vc.width)
-}
-
-func (p *collectionMembershipPicker) update(msg tea.KeyPressMsg) {
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	case tuikeymap.ActionMailCollectionMembershipPrevious:
 		if p.cursor > 0 {
 			p.cursor--
 		}
-	case tea.KeyDown:
+	case tuikeymap.ActionMailCollectionMembershipNext:
 		if p.cursor < len(p.collections)-1 {
 			p.cursor++
 		}
 	}
 	p.ensureVisible()
+	return nil, true
+}
+
+func (p *collectionMembershipPicker) draw(view *mailView) string {
+	return p.view(view.vc.styles, view.vc.width)
 }
 
 // resize takes the height alone: the rows are laid out against the width it is drawn
@@ -200,6 +205,11 @@ func (p *collectionMembershipPicker) view(styles styles, width int) string {
 	return body.String()
 }
 
-func (p *collectionMembershipPicker) helpBindings() []helpBinding {
-	return []helpBinding{{"↑↓", "select"}, {"enter", "toggle"}, {"esc", "cancel"}}
+func (p *collectionMembershipPicker) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailCollectionMembershipPrevious,
+		tuikeymap.ActionMailCollectionMembershipNext,
+		tuikeymap.ActionMailCollectionMembershipToggle,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }

@@ -14,6 +14,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/htmlutil"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Messages ---
@@ -244,22 +245,24 @@ func (f *composeForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, b
 		}
 		return cmd, true
 	}
-	switch {
-	case msg.String() == "ctrl+t":
-		return f.openSnippetPicker(view), true
-	case msg.Key().Code == tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	}
+	// Enter in the body is text editing, even though it is also the default alias for
+	// moving on from a header field.
+	if f.focus == f.bodyIndex() && msg.Key().Code == tea.KeyEnter {
+		return f.update(msg), true
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailCompose, msg.String()) {
+	case tuikeymap.ActionMailComposePreviousField:
 		f.focus = (f.focus + f.bodyIndex()) % (f.bodyIndex() + 1)
 		return f.focusCurrent(), true
-	case msg.Key().Code == tea.KeyTab:
+	case tuikeymap.ActionMailComposeNextField:
 		f.focus = (f.focus + 1) % (f.bodyIndex() + 1)
 		return f.focusCurrent(), true
-	case msg.Key().Code == tea.KeyEnter && f.focus != f.bodyIndex():
-		// Enter on a header field moves on, like tab.
-		f.focus++
-		return f.focusCurrent(), true
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionMailComposeSnippets:
+		return f.openSnippetPicker(view), true
+	case tuikeymap.ActionMailComposeSend:
 		return f.submit(view), true
 	}
 	return f.update(msg), true
@@ -305,16 +308,17 @@ func (f *composeForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *composeForm) helpBindings() []helpBinding {
+func (f *composeForm) helpBindings(view *mailView) []helpBinding {
 	if f.snippetPicker != nil {
 		return f.snippetPicker.helpBindings()
 	}
-	return []helpBinding{
-		{"tab", "next field"},
-		{"ctrl+t", "snippets"},
-		{"ctrl+s", "send"},
-		{"esc", "cancel"},
-	}
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailComposeNextField,
+		tuikeymap.ActionMailComposePreviousField,
+		tuikeymap.ActionMailComposeSnippets,
+		tuikeymap.ActionMailComposeSend,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *composeForm) restyle(s styles) {

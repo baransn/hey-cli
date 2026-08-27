@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // coverPicker chooses the art over the Imbox's Previously Seen. The choice lasts
@@ -45,37 +47,32 @@ func (p *coverPicker) selected() coverPreset {
 }
 
 func (p *coverPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
-		return nil, false
-	case tea.KeyEnter:
-		view.applyCover(p.selected())
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
 	}
-	p.update(msg)
-	return nil, true
-}
-
-func (p *coverPicker) draw(view *mailView) string {
-	return p.view(view.vc.styles, view.vc.width)
-}
-
-func (p *coverPicker) update(msg tea.KeyPressMsg) {
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	switch view.vc.keys.Action(tuikeymap.ContextMailCoverPicker, msg.String()) {
+	case tuikeymap.ActionMailCoverPickerChoose:
+		view.applyCover(p.selected())
+		return nil, false
+	case tuikeymap.ActionMailCoverPickerPrevious:
 		if p.cursor > 0 {
 			p.cursor--
 		}
-	case tea.KeyDown:
+	case tuikeymap.ActionMailCoverPickerNext:
 		if p.cursor < len(p.choices)-1 {
 			p.cursor++
 		}
 	}
+	return nil, true
+}
+
+func (p *coverPicker) draw(view *mailView) string {
+	return p.view(view.vc.styles, view.vc.width, view.vc.keys.Primary(tuikeymap.ActionMailListPeekCover))
 }
 
 // view lists the presets and draws the highlighted one underneath, because a
 // cover is picked by looking at it rather than by reading six words.
-func (p *coverPicker) view(styles styles, width int) string {
+func (p *coverPicker) view(styles styles, width int, peekKeys ...string) string {
 	contentWidth := max(width-4, 1)
 
 	var b strings.Builder
@@ -94,8 +91,12 @@ func (p *coverPicker) view(styles styles, width int) string {
 	if preview := p.art.view(p.selected(), contentWidth, coverPreviewRows); preview != "" {
 		b.WriteString(preview + "\n\n")
 	}
+	peekHint := "Use the peek-under-cover action to look under it."
+	if len(peekKeys) > 0 && peekKeys[0] != "" {
+		peekHint = "Press " + peekKeys[0] + " to look under it."
+	}
 	b.WriteString(strings.Join(wrapText(
-		"A cover hides the threads you have already read. Press v to look under it.",
+		"A cover hides the threads you have already read. "+peekHint,
 		contentWidth), "\n"))
 	return b.String()
 }
@@ -107,10 +108,11 @@ func coverLabel(preset coverPreset) string {
 	return strings.ToUpper(string(preset)[:1]) + string(preset)[1:]
 }
 
-func (p *coverPicker) helpBindings() []helpBinding {
-	return []helpBinding{
-		{"↑↓", "select"},
-		{"enter", "cover"},
-		{"esc", "cancel"},
-	}
+func (p *coverPicker) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailCoverPickerPrevious,
+		tuikeymap.ActionMailCoverPickerNext,
+		tuikeymap.ActionMailCoverPickerChoose,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }

@@ -276,16 +276,24 @@ func (v *contactsView) View() string {
 
 func (v *contactsView) HelpBindings() []helpBinding {
 	if v.contactForm != nil {
-		return v.contactForm.helpBindings()
+		return v.contactForm.helpBindings(v.vc.keys)
 	}
 	if v.noteForm != nil {
-		return v.noteForm.helpBindings()
+		return v.noteForm.helpBindings(v.vc.keys)
 	}
 	if v.inDetail {
 		actions := []string{
 			tuikeymap.ActionContactsDetailEdit,
 			tuikeymap.ActionContactsDetailNote,
 			tuikeymap.ActionContactsDetailHide,
+			tuikeymap.ActionContactsDetailPageDown,
+			tuikeymap.ActionContactsDetailPageUp,
+			tuikeymap.ActionContactsDetailHalfPageDown,
+			tuikeymap.ActionContactsDetailHalfPageUp,
+			tuikeymap.ActionContactsDetailGotoTop,
+			tuikeymap.ActionContactsDetailGotoBottom,
+			tuikeymap.ActionContactsDetailLeft,
+			tuikeymap.ActionContactsDetailRight,
 		}
 		if v.note != "" {
 			actions = append(actions, tuikeymap.ActionContactsDetailDeleteNote)
@@ -297,7 +305,6 @@ func (v *contactsView) HelpBindings() []helpBinding {
 		return bindings
 	}
 	actions := []string{
-		tuikeymap.ActionContactsListOpen,
 		tuikeymap.ActionContactsListPageDown,
 		tuikeymap.ActionContactsListPageUp,
 		tuikeymap.ActionContactsListHalfPageDown,
@@ -334,7 +341,7 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.contactForm = nil
 			return nil
 		}
-		cmd, submit := v.contactForm.handleKey(msg)
+		cmd, submit := v.contactForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveContact()
 		}
@@ -345,7 +352,7 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.noteForm = nil
 			return nil
 		}
-		cmd, submit := v.noteForm.handleKey(msg)
+		cmd, submit := v.noteForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveNote()
 		}
@@ -369,10 +376,28 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 				v.confirmNoteDelete = false
 				return v.deleteNote()
 			}
+		case tuikeymap.ActionContactsDetailLineDown:
+			v.detailView.ScrollDown(1)
+		case tuikeymap.ActionContactsDetailLineUp:
+			v.detailView.ScrollUp(1)
+		case tuikeymap.ActionContactsDetailPageDown:
+			v.detailView.PageDown()
+		case tuikeymap.ActionContactsDetailPageUp:
+			v.detailView.PageUp()
+		case tuikeymap.ActionContactsDetailHalfPageDown:
+			v.detailView.HalfPageDown()
+		case tuikeymap.ActionContactsDetailHalfPageUp:
+			v.detailView.HalfPageUp()
+		case tuikeymap.ActionContactsDetailGotoTop:
+			v.detailView.GotoTop()
+		case tuikeymap.ActionContactsDetailGotoBottom:
+			v.detailView.GotoBottom()
+		case tuikeymap.ActionContactsDetailLeft:
+			v.detailView.ScrollLeft(1)
+		case tuikeymap.ActionContactsDetailRight:
+			v.detailView.ScrollRight(1)
 		}
-		var cmd tea.Cmd
-		v.detailView, cmd = v.detailView.Update(msg)
-		return cmd
+		return nil
 	}
 
 	action := v.vc.keys.Action(tuikeymap.ContextContactsList, msg.String())

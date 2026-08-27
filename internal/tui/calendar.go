@@ -16,6 +16,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Calendar view types ---
@@ -883,7 +884,7 @@ func (v *calendarView) HelpBindings() []helpBinding {
 		return v.timeTrack.helpBindings(v.ongoing != nil)
 	}
 	if v.habitForm != nil {
-		return v.habitForm.helpBindings()
+		return v.habitForm.helpBindings(v.vc.keys)
 	}
 	if v.eventForm != nil {
 		return v.eventForm.helpBindings()
@@ -1014,7 +1015,7 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.habitForm = nil
 			return nil
 		}
-		cmd, submit := v.habitForm.handleKey(msg)
+		cmd, submit := v.habitForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveHabit()
 		}
@@ -1110,11 +1111,7 @@ func (v *calendarView) handleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	if cmd, handled := v.handleArrowKey(msg); handled {
 		return cmd
 	}
-
-	// Delegate scrolling to the content viewport
-	var cmd tea.Cmd
-	v.contentVP, cmd = v.contentVP.Update(msg)
-	return cmd
+	return nil
 }
 
 // handleArrowKey is where the three spans stop being the same screen with a different date on
@@ -1522,11 +1519,11 @@ func (v *calendarView) handleTimeTrackCategoryKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if manager.mode != timeTrackCategoryBrowse {
-		switch msg.Key().Code {
-		case tea.KeyEscape:
+		if msg.Key().Code == tea.KeyEscape {
 			manager.cancelEdit()
 			return nil
-		case tea.KeyEnter:
+		}
+		if v.vc.keys.Action(tuikeymap.ContextTimeCategoryForm, msg.String()) == tuikeymap.ActionTimeCategoryFormSave {
 			title, ok := manager.title()
 			if !ok {
 				return nil
@@ -1547,17 +1544,17 @@ func (v *calendarView) handleTimeTrackCategoryKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			manager.status = "Choose a category to rename"
 			return nil
-		default:
-			return manager.update(msg)
 		}
+		return manager.update(msg)
 	}
 
-	switch msg.String() {
-	case "esc", "q":
+	if msg.Key().Code == tea.KeyEscape {
 		v.timeTrackCategories = nil
 		return nil
+	}
 	// a, e and x, as they are on a habit and a to-do in their own modals. n and p belong to
 	// the calendar underneath, which steps a day at a time.
+	switch msg.String() {
 	case "a":
 		return manager.startCreate()
 	case "e":

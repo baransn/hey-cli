@@ -41,15 +41,17 @@ func newConfigKeysDefaultsCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			catalog := tuikeymap.Catalog()
 			type row struct {
-				Action      string   `json:"action"`
-				Description string   `json:"description"`
-				Keys        []string `json:"keys"`
-				Required    bool     `json:"required"`
+				Action      string            `json:"action"`
+				Context     tuikeymap.Context `json:"context"`
+				Description string            `json:"description"`
+				Keys        []string          `json:"keys"`
+				Required    bool              `json:"required"`
 			}
 			rows := make([]row, 0, len(catalog))
 			for _, action := range catalog {
 				rows = append(rows, row{
 					Action:      action.Name,
+					Context:     action.Context,
 					Description: action.Description,
 					Keys:        slices.Clone(action.Defaults),
 					Required:    action.Required,
@@ -57,13 +59,13 @@ func newConfigKeysDefaultsCommand() *cobra.Command {
 			}
 			if writer.IsStyled() {
 				table := newTable(cmd.OutOrStdout())
-				table.addRow([]string{"Action", "Description", "Keys", "Required"})
+				table.addRow([]string{"Action", "Context", "Description", "Keys", "Required"})
 				for _, r := range rows {
 					required := ""
 					if r.Required {
 						required = "yes"
 					}
-					table.addRow([]string{r.Action, r.Description, strings.Join(r.Keys, "/"), required})
+					table.addRow([]string{r.Action, string(r.Context), r.Description, strings.Join(r.Keys, "/"), required})
 				}
 				table.print()
 				return nil
@@ -198,10 +200,11 @@ func listResolvedKeybindings(cmd *cobra.Command) error {
 	}
 	catalog := tuikeymap.Catalog()
 	type bindingRow struct {
-		Action      string   `json:"action"`
-		Description string   `json:"description"`
-		Keys        []string `json:"keys"`
-		Status      string   `json:"status"`
+		Action      string            `json:"action"`
+		Context     tuikeymap.Context `json:"context"`
+		Description string            `json:"description"`
+		Keys        []string          `json:"keys"`
+		Status      string            `json:"status"`
 	}
 	rows := make([]bindingRow, 0, len(catalog))
 	for _, action := range catalog {
@@ -215,6 +218,7 @@ func listResolvedKeybindings(cmd *cobra.Command) error {
 		}
 		rows = append(rows, bindingRow{
 			Action:      action.Name,
+			Context:     action.Context,
 			Description: action.Description,
 			Keys:        resolved,
 			Status:      status,
@@ -222,9 +226,9 @@ func listResolvedKeybindings(cmd *cobra.Command) error {
 	}
 	if writer.IsStyled() {
 		table := newTable(cmd.OutOrStdout())
-		table.addRow([]string{"Action", "Description", "Keys", "Status"})
+		table.addRow([]string{"Action", "Context", "Description", "Keys", "Status"})
 		for _, r := range rows {
-			table.addRow([]string{r.Action, r.Description, strings.Join(r.Keys, "/"), r.Status})
+			table.addRow([]string{r.Action, string(r.Context), r.Description, strings.Join(r.Keys, "/"), r.Status})
 		}
 		table.print()
 		return nil

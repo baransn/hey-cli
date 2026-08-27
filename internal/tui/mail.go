@@ -715,7 +715,9 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			// toast can say so and go.
 			if msg.delivery.Id > 0 {
 				v.lastBulkReplyID = msg.delivery.Id
-				sent += " — press ctrl+u to undo"
+				if key := v.vc.keys.Primary(tuikeymap.ActionMailListUndo); key != "" {
+					sent += " — press " + key + " to undo"
+				}
 			}
 		}
 		if msg.skipped > 0 {
@@ -1068,6 +1070,13 @@ func (v *mailView) listHeader() string {
 	if v.notice != "" {
 		lines = append(lines, v.vc.styles.title.Render(v.notice))
 	}
+	if v.liveUpdatesOver && !isOrganizedMailSource(v.currentSourceKind()) {
+		message := "Not live any more"
+		if key := v.vc.keys.Primary(tuikeymap.ActionMailListReload); key != "" {
+			message += " — press " + key + " to reload"
+		}
+		lines = append(lines, v.vc.styles.title.Render(message))
+	}
 	if hint := v.screenerHint(); hint != "" {
 		lines = append(lines, centerText(v.vc.styles.pill.Render(hint), v.vc.width), "")
 	}
@@ -1081,7 +1090,11 @@ func (v *mailView) screenerHint() string {
 	if v.screenerCount <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("Screen %d %s · ctrl+s", v.screenerCount, firstTimeSenderNoun(v.screenerCount))
+	hint := fmt.Sprintf("Screen %d %s", v.screenerCount, firstTimeSenderNoun(v.screenerCount))
+	if key := v.vc.keys.Primary(tuikeymap.ActionMailScreener); key != "" {
+		hint += " · " + key
+	}
+	return hint
 }
 
 func firstTimeSenderNoun(count int) string {
@@ -1131,7 +1144,7 @@ func (v *mailView) AccountSwitchBlocked() bool {
 
 func (v *mailView) HelpBindings() []helpBinding {
 	if v.modal != nil {
-		return v.modal.helpBindings()
+		return v.modal.helpBindings(v)
 	}
 	if v.jump.active {
 		return []helpBinding{{"esc", "cancel jump"}}

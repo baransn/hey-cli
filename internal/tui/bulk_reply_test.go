@@ -153,7 +153,7 @@ func TestTUIBulkReplySelectionAndPreviewShowExactRecipients(t *testing.T) {
 			t.Errorf("preview does not contain %q: %q", expected, preview)
 		}
 	}
-	if help := view.HelpBindings(); len(help) < 2 || help[0].key != "↑↓" || help[1].key != "enter" {
+	if help := view.HelpBindings(); !hasHelpBinding(help, "up/k") || !hasHelpBinding(help, "down/j") || !hasHelpBinding(help, "enter") {
 		t.Errorf("preview help = %v", help)
 	}
 	requests := state.snapshot()

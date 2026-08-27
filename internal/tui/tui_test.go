@@ -707,7 +707,7 @@ func TestSubnavNavigationUpdatesHelpWhenItOpensLabels(t *testing.T) {
 	if labelsModal(m.mailView) == nil {
 		t.Fatal("right from the last mail tab should open Labels")
 	}
-	for _, want := range []helpBinding{{"↑/↓", "choose"}, {"enter", "open"}, {"esc", "cancel"}} {
+	for _, want := range []helpBinding{{"up/k", "previous label"}, {"down/j", "next label"}, {"enter", "open"}, {"esc", "cancel"}} {
 		if !slices.Contains(m.help.bindings, want) {
 			t.Errorf("Labels help is missing %+v: %v", want, m.help.bindings)
 		}

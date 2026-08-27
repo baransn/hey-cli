@@ -125,6 +125,9 @@ func TestConfigKeysDefaultsListsActions(t *testing.T) {
 	if !strings.Contains(string(data), `"mail.list.reply_later"`) {
 		t.Errorf("defaults output lacks reply later: %s", data)
 	}
+	if !strings.Contains(string(data), `"context":"mail.list"`) {
+		t.Errorf("defaults output lacks action contexts: %s", data)
+	}
 }
 
 func TestConfigKeysValidatePassesAndFails(t *testing.T) {

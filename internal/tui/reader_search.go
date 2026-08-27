@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type readerMatch struct{ line, start, end int }
@@ -153,8 +155,9 @@ func (f *readerSearchForm) restyle(s styles) {
 	f.styles = s
 }
 
-func (f *readerSearchForm) helpBindings() []helpBinding {
-	return []helpBinding{{"enter", "search"}, {"esc", "cancel"}}
+func (f *readerSearchForm) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailReaderSearchSubmit)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *readerSearchForm) handleMsg(msg tea.Msg) (tea.Cmd, bool) {
@@ -166,10 +169,10 @@ func (f *readerSearchForm) draw(_ *mailView) string {
 }
 
 func (f *readerSearchForm) handleKey(v *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	if v.vc.keys.Action(tuikeymap.ContextMailReaderSearchForm, msg.String()) == tuikeymap.ActionMailReaderSearchSubmit {
 		v.applyReaderSearch(f.input.Value())
 		return nil, false
 	}

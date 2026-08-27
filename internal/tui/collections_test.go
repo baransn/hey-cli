@@ -404,8 +404,9 @@ func TestMailViewCollectionMembershipListScrolls(t *testing.T) {
 	}
 	picker := newCollectionMembershipPicker(mail.Posting{ID: 100}, collections)
 	picker.resize(40, 8)
+	mailView := newMailView(testVC())
 	for range 19 {
-		picker.update(keyPress("down"))
+		_, _ = picker.handleKey(mailView, keyPress("down"))
 	}
 	view := stripANSI(picker.view(newStyles(), 40))
 	if strings.Contains(view, "Collection 01") || !strings.Contains(view, "Collection 20") {
@@ -553,7 +554,7 @@ func TestMailViewCollectionNavigationSelection(t *testing.T) {
 	if picker.selectedSourceIndex() != 2 {
 		t.Errorf("selected source = %d, want 2", picker.selectedSourceIndex())
 	}
-	picker.update(keyPress("up"))
+	_, _ = picker.handleKey(newMailView(testVC()), keyPress("up"))
 	if picker.selectedSourceIndex() != 1 {
 		t.Errorf("selected source after up = %d, want 1", picker.selectedSourceIndex())
 	}
@@ -595,16 +596,16 @@ func TestMailViewCollectionMembershipRemoveUnknownIsStable(t *testing.T) {
 
 func TestMailViewCollectionNavigationHelp(t *testing.T) {
 	picker := newCollectionNavPicker([]mail.Source{{ID: 12, Kind: mail.KindCollection, Name: "Kitchen remodel"}}, 0)
-	bindings := picker.helpBindings()
-	if len(bindings) != 3 || bindings[1].desc != "open" {
+	bindings := picker.helpBindings(newMailView(testVC()))
+	if len(bindings) != 4 || bindings[2].desc != "open" {
 		t.Errorf("bindings = %+v", bindings)
 	}
 }
 
 func TestMailViewCollectionMembershipHelp(t *testing.T) {
 	picker := newCollectionMembershipPicker(mail.Posting{}, nil)
-	bindings := picker.helpBindings()
-	if len(bindings) != 3 || bindings[1].desc != "toggle" {
+	bindings := picker.helpBindings(newMailView(testVC()))
+	if len(bindings) != 4 || bindings[2].desc != "toggle" {
 		t.Errorf("bindings = %+v", bindings)
 	}
 }

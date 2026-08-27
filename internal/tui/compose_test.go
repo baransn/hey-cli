@@ -98,7 +98,7 @@ func TestComposeOpensAndCancels(t *testing.T) {
 	if !strings.Contains(v.View(), "New message") {
 		t.Errorf("view should render the form, got %q", v.View())
 	}
-	if b := v.HelpBindings(); len(b) == 0 || b[0].key != "tab" {
+	if b := v.HelpBindings(); len(b) == 0 || b[0].key != "tab/enter" {
 		t.Errorf("help should describe the form, got %v", b)
 	}
 	v.HandleContentKey(keyPress("esc"))

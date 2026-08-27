@@ -26,7 +26,7 @@ type modal interface {
 	// view for what is beneath it; one that replaces the screen ignores it.
 	draw(view *mailView) string
 
-	helpBindings() []helpBinding
+	helpBindings(view *mailView) []helpBinding
 	resize(width, height int)
 	restyle(styles styles)
 }

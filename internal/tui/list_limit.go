@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/basecamp/hey-cli/internal/mail"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type listLimitField string
@@ -268,11 +269,12 @@ func (f *listLimitForm) resize(width, _ int) {
 }
 
 func (f *listLimitForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		view.setCurrentLimit(listLimit{})
 		return nil, false
-	case tea.KeyEnter:
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailLimitForm, msg.String()) {
+	case tuikeymap.ActionMailLimitApply:
 		query := strings.TrimSpace(f.input.Value())
 		if query == "" {
 			view.setCurrentLimit(listLimit{})
@@ -280,12 +282,12 @@ func (f *listLimitForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd,
 			view.setCurrentLimit(listLimit{field: f.field, query: query})
 		}
 		return nil, false
-	case tea.KeyTab:
-		delta := 1
-		if msg.Key().Mod == tea.ModShift {
-			delta = -1
-		}
-		f.field = cycleListLimitField(f.field, delta)
+	case tuikeymap.ActionMailLimitNextField:
+		f.field = cycleListLimitField(f.field, 1)
+		view.setCurrentLimit(listLimit{field: f.field, query: f.input.Value()})
+		return nil, true
+	case tuikeymap.ActionMailLimitPreviousField:
+		f.field = cycleListLimitField(f.field, -1)
 		view.setCurrentLimit(listLimit{field: f.field, query: f.input.Value()})
 		return nil, true
 	}
@@ -320,8 +322,13 @@ func (f *listLimitForm) commandLine(width int, updatesWaiting bool) string {
 	return prefix + input.View() + suffix
 }
 
-func (f *listLimitForm) helpBindings() []helpBinding {
-	return []helpBinding{{"tab/shift+tab", "field"}, {"enter", "apply"}, {"esc", "clear"}}
+func (f *listLimitForm) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailLimitNextField,
+		tuikeymap.ActionMailLimitPreviousField,
+		tuikeymap.ActionMailLimitApply,
+	)
+	return append(bindings, helpBinding{"esc", "clear"})
 }
 
 func (f *listLimitForm) restyle(styles) {}
