@@ -1009,19 +1009,31 @@ func (c *contentList) view() string {
 			name = p.Creator.EmailAddress
 		}
 
-		// Build: [extension@] Creator Name — Summary excerpt
+		// Build: [labels] [extension@] Creator Name — Summary excerpt
 		sender := name
 		if len(p.Extenzions) > 0 {
 			sender = p.Extenzions[0].Name + "@ " + name
 		}
 
-		// Summary is the last message excerpt — always show it
+		badgeStyle := lipgloss.NewStyle().Foreground(colorPrimary)
+		if isCursor {
+			badgeStyle = selectionStyle(badgeStyle.Bold(true))
+		}
+		badges, badgeWidth := renderLabelBadges(p.Folders, listLabelBadgeWidth(textWidth), badgeStyle)
+		metadataWidth := textWidth
+		if badges != "" {
+			line2.WriteString(badges)
+			line2.WriteString(gapStyle.Render(" "))
+			metadataWidth = max(textWidth-badgeWidth-1, 1)
+		}
+
+		// Summary is the last message excerpt — always show it when labels and sender leave room.
 		var excerpt string
 		if p.Summary != "" && p.Summary != p.Name {
 			excerpt = " — " + p.Summary
 		}
 
-		detailWidth := max(textWidth-2, 1) // the indent narrows the second line
+		detailWidth := max(metadataWidth-2, 1) // the indent narrows the second line
 		if displayWidth(sender) > detailWidth {
 			sender = truncateToWidth(sender, detailWidth)
 			excerpt = ""
@@ -1034,7 +1046,11 @@ func (c *contentList) view() string {
 		if isCursor {
 			// Pad to the full row width so the selection background also
 			// covers the space under the date.
-			pad := c.width - 6 - indexWidth - displayWidth(sender) - displayWidth(excerpt)
+			metadataUsed := displayWidth(sender) + displayWidth(excerpt)
+			if badges != "" {
+				metadataUsed += badgeWidth + 1
+			}
+			pad := c.width - 6 - indexWidth - metadataUsed
 			if pad > 0 {
 				line2.WriteString(gapStyle.Render(strings.Repeat(" ", pad)))
 			}

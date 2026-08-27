@@ -199,6 +199,68 @@ func TestAccountPickerRemapRetiresOldShortcut(t *testing.T) {
 	}
 }
 
+func TestMailPickerRemapsRetireOldNavigationKeys(t *testing.T) {
+	sources := []mail.Source{
+		{ID: 1, Kind: mail.KindBox, BoxKind: hey.BoxKindImbox, Name: "Imbox"},
+		{ID: 2, Kind: mail.KindBox, BoxKind: hey.BoxKindFeed, Name: "The Feed"},
+		{ID: 3, Kind: mail.KindBox, BoxKind: hey.BoxKindTrail, Name: "Paper Trail"},
+		{ID: 11, Kind: mail.KindFolder, Name: "Receipts"},
+		{ID: 12, Kind: mail.KindFolder, Name: "Travel"},
+		{ID: 21, Kind: mail.KindCollection, Name: "Kitchen"},
+		{ID: 22, Kind: mail.KindCollection, Name: "Project Apollo"},
+	}
+	posting := mail.Posting{ID: 100, TopicID: 100}
+	tests := []struct {
+		name   string
+		action string
+		open   func() (modal, func() int)
+	}{
+		{"move", tuikeymap.ActionMailMovePickerNext, func() (modal, func() int) {
+			picker := newMovePicker(posting, sources, sources[0])
+			return picker, func() int { return picker.cursor }
+		}},
+		{"labels", tuikeymap.ActionMailLabelPickerNext, func() (modal, func() int) {
+			picker := newLabelPicker(sources, 0)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"collection navigation", tuikeymap.ActionMailCollectionPickerNext, func() (modal, func() int) {
+			picker := newCollectionNavPicker(sources, 0)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"collection membership", tuikeymap.ActionMailCollectionMembershipNext, func() (modal, func() int) {
+			picker := newCollectionMembershipPicker(posting, sources)
+			return picker, func() int { return picker.cursor }
+		}},
+		{"label membership", tuikeymap.ActionMailLabelMembershipNext, func() (modal, func() int) {
+			picker := newFolderPicker([]mail.Posting{posting}, sources)
+			picker.focusChoices()
+			return picker, func() int { return picker.cursor }
+		}},
+		{"cover", tuikeymap.ActionMailCoverPickerNext, func() (modal, func() int) {
+			picker := newCoverPicker(coverNone)
+			return picker, func() int { return picker.cursor }
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			view := newMailView(testVC())
+			view.vc.keys = remappedKeys(t, map[string][]string{testCase.action: {"z"}})
+			picker, cursor := testCase.open()
+			_, _ = picker.handleKey(view, keyPress("down"))
+			if cursor() != 0 {
+				t.Error("the retired down key still moved the picker")
+			}
+			_, _ = picker.handleKey(view, keyPress("z"))
+			if cursor() != 1 {
+				t.Error("the remapped picker key did not move the cursor")
+			}
+			if !hasHelpBinding(picker.helpBindings(view), "z") {
+				t.Errorf("picker help omitted the remapped alias: %v", picker.helpBindings(view))
+			}
+		})
+	}
+}
+
 func TestTextFormSubmitRemapsRetireOldShortcuts(t *testing.T) {
 	t.Run("compose", func(t *testing.T) {
 		view := newMailView(testVC())
@@ -302,6 +364,20 @@ func TestBulkReplyAndNestedFormRemaps(t *testing.T) {
 		cmd, _ := form.handleKey(view, keyPress("z"))
 		if !form.sending || cmd == nil {
 			t.Error("the remapped bulk-send key did not send")
+		}
+	})
+
+	t.Run("label create", func(t *testing.T) {
+		view := mailWithPostings()
+		view.vc.keys = remappedKeys(t, map[string][]string{tuikeymap.ActionMailLabelCreateSave: {"z"}})
+		picker := newFolderPicker([]mail.Posting{{ID: 100}}, nil)
+		picker.creating = true
+		picker.input.SetValue("Receipts")
+		if _, stays := picker.handleKey(view, keyPress("enter")); !stays {
+			t.Error("the retired label-create key closed the form")
+		}
+		if cmd, stays := picker.handleKey(view, keyPress("z")); !stays || cmd == nil || !picker.createBusy {
+			t.Error("the remapped label-create key did not submit inline")
 		}
 	})
 

@@ -18,6 +18,8 @@ mutations. The JSON shape is:
 {
   "tui": {
     "keybindings": {
+      "mail.reader.set_aside": ["a"],
+      "mail.reader.labels": ["y"],
       "mail.reader.mark_unseen": ["U"],
       "mail.reader.half_page_up": ["u", "ctrl+u"],
       "mail.list.reply_later": ["R"],
@@ -89,6 +91,9 @@ The message reader follows less-like defaults:
 - `g` and `G`: top and bottom
 - `/`, then `n`/`N`: search within the loaded thread
 - `h`/`left` and `l`/`right`: horizontal movement when needed
+- `y`: manage labels for the open thread
+- `a`, `p`, and `u`: move the open thread to Set Aside, move it to Paper Trail, or return
+  it to the Imbox as unseen
 
 Mail, Contacts, and Screener lists use Mutt/Vim-like navigation where meaningful:
 
@@ -119,6 +124,27 @@ they have different contexts.
 On a limited Imbox, `L` selects exactly the visible matching rows; repeating it clears
 that exact selection. Bulk actions then operate on the selected IDs rather than silently
 falling back to the cursor row.
+
+## Label membership
+
+`y` from a mail list manages labels for the cursor row or selected rows;
+`mail.reader.labels` defaults to the same key for the open thread. These contexts are
+mutually exclusive and may safely share an alias.
+
+The picker starts with **Filter Labels** focused. Typing performs a local,
+case-insensitive literal substring filter; printable keys such as `j`, `k`, and Space
+remain text while the field is focused. Tab or Down moves to the choices. There, the resolved
+up/down actions navigate, Space stages changes, Enter saves, and `/` or Shift+Tab returns
+to the filter. Filtering a staged label out does not discard its stage.
+
+`Create a new label…` changes into an inline name field. Enter creates and applies the
+label to the target threads; Escape cancels only the inline draft. Since HEY returns no
+created label ID, the TUI refreshes typed label navigation afterward and keeps the picker
+open on the newly created checked label. A failed refresh can be retried without sending
+the create request again.
+
+The focus actions are `mail.label_membership.focus_choices` and
+`mail.label_membership.focus_filter`; like every application action, they can be remapped.
 
 ## Defaults changed from older releases
 

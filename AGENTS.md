@@ -318,6 +318,29 @@ must use the resolved aliases rather than literals. When adding an action, add i
 catalog, route it in its real context, add remap/retired-default/help tests, and document a
 changed default in `docs/tui-keybindings.md`.
 
+### TUI labels
+
+`mail.Posting.Folders` is the label authority for an ordinary posting row. List badges are
+drawn before sender text by `renderLabelBadges`; they must stay inside the posting's
+existing second line, because paging, jumps, visible prefetch and Imbox cover geometry all
+assume a posting costs exactly two rows. The reader snapshots those folders in
+`mailView.topicFolders` when it opens, since `generated.Topic` does not carry folders and a
+source mutation may remove the backing row. Successful membership writes update the
+backing projection and that snapshot together while preserving reader scroll/search.
+
+`folderPicker` begins in a Bubbles-owned **Filter Labels** input. `j`, `k`, spaces and other
+printable keys are text there; Tab or Down uses the separate `mail.label_filter` context to
+focus choices, while `/` or Shift+Tab returns from choices to the filter. Stages are keyed
+by folder ID and survive filtering. Keep filter and choice contexts separate rather than
+stealing printable navigation aliases from the input.
+
+HEY's create endpoint is create-and-file: `Postings().CreateFolder` requires posting IDs,
+returns 204 and no folder ID. The inline create row therefore sends that non-idempotent
+request once, then reads typed navigation to identify an ID absent from its pre-create set.
+A failed discovery retries discovery only — never creation. On success the picker remains
+open on the checked new label, and unrelated stages survive. Do not replace this with an
+HTML read or close/reopen the picker, which would lose filter, focus and staged state.
+
 ### TUI structure
 
 The TUI uses the `sectionView` interface pattern. Each top-level section (Mail, Calendar, Journal) implements `sectionView` and owns its data, fetch commands, key handling, rendering, and help bindings. The main model delegates to the active view.

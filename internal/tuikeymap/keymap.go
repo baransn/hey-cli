@@ -45,6 +45,7 @@ const (
 	ContextMailLabelPicker          Context = "mail.label_picker"
 	ContextMailCollectionPicker     Context = "mail.collection_picker"
 	ContextMailCollectionMembership Context = "mail.collection_membership"
+	ContextMailLabelFilter          Context = "mail.label_filter"
 	ContextMailLabelMembership      Context = "mail.label_membership"
 	ContextMailLabelCreate          Context = "mail.label_create"
 	ContextMailCoverPicker          Context = "mail.cover_picker"
@@ -141,6 +142,8 @@ const (
 	ActionMailReaderRight              = "mail.reader.right"
 	ActionMailReaderReply              = "mail.reader.reply"
 	ActionMailReaderForward            = "mail.reader.forward"
+	ActionMailReaderLabels             = "mail.reader.labels"
+	ActionMailReaderSetAside           = "mail.reader.set_aside"
 	ActionMailReaderPaperTrail         = "mail.reader.paper_trail"
 	ActionMailReaderMarkUnseen         = "mail.reader.mark_unseen"
 	ActionMailReaderPreviousAttachment = "mail.reader.previous_attachment"
@@ -298,6 +301,8 @@ const (
 	ActionMailLabelMembershipPrevious      = "mail.label_membership.previous"
 	ActionMailLabelMembershipStage         = "mail.label_membership.stage"
 	ActionMailLabelMembershipSave          = "mail.label_membership.save"
+	ActionMailLabelMembershipFocusChoices  = "mail.label_membership.focus_choices"
+	ActionMailLabelMembershipFocusFilter   = "mail.label_membership.focus_filter"
 	ActionMailLabelCreateSave              = "mail.label_create.save"
 	ActionMailCoverPickerNext              = "mail.cover_picker.next"
 	ActionMailCoverPickerPrevious          = "mail.cover_picker.previous"
@@ -457,6 +462,8 @@ var actions = []Action{
 	{Name: ActionMailReaderRight, Context: ContextMailReader, Description: "right", Defaults: []string{"right", "l"}},
 	{Name: ActionMailReaderReply, Context: ContextMailReader, Description: "reply", Defaults: []string{"r"}},
 	{Name: ActionMailReaderForward, Context: ContextMailReader, Description: "forward", Defaults: []string{"f"}},
+	{Name: ActionMailReaderLabels, Context: ContextMailReader, Description: "labels", Defaults: []string{"y"}},
+	{Name: ActionMailReaderSetAside, Context: ContextMailReader, Description: "set aside", Defaults: []string{"a"}},
 	{Name: ActionMailReaderPaperTrail, Context: ContextMailReader, Description: "paper trail", Defaults: []string{"p"}},
 	{Name: ActionMailReaderMarkUnseen, Context: ContextMailReader, Description: "mark unseen", Defaults: []string{"u"}},
 	{Name: ActionMailReaderPreviousAttachment, Context: ContextMailReader, Description: "previous attachment", Defaults: []string{"["}},
@@ -586,6 +593,8 @@ var actions = []Action{
 	{Name: ActionMailLabelMembershipPrevious, Context: ContextMailLabelMembership, Description: "previous label", Defaults: []string{"up", "k"}},
 	{Name: ActionMailLabelMembershipStage, Context: ContextMailLabelMembership, Description: "stage", Defaults: []string{"space"}},
 	{Name: ActionMailLabelMembershipSave, Context: ContextMailLabelMembership, Description: "save", Defaults: []string{"enter"}},
+	{Name: ActionMailLabelMembershipFocusChoices, Context: ContextMailLabelFilter, Description: "label choices", Defaults: []string{"tab", "down"}},
+	{Name: ActionMailLabelMembershipFocusFilter, Context: ContextMailLabelMembership, Description: "filter labels", Defaults: []string{"/", "shift+tab"}},
 	{Name: ActionMailLabelCreateSave, Context: ContextMailLabelCreate, Description: "create and apply", Defaults: []string{"enter"}},
 	{Name: ActionMailCoverPickerNext, Context: ContextMailCoverPicker, Description: "next cover", Defaults: []string{"down", "j"}},
 	{Name: ActionMailCoverPickerPrevious, Context: ContextMailCoverPicker, Description: "previous cover", Defaults: []string{"up", "k"}},

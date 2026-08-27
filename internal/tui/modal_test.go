@@ -114,8 +114,8 @@ func TestEscapeClosesEveryModal(t *testing.T) {
 	}
 }
 
-// A picker takes key presses and nothing else, so the cursor blinks and the other
-// component messages go on reaching whatever is behind it. A form takes them all.
+// Static pickers take only key presses. Forms and the label membership picker's focused
+// text field also take cursor-blink and component messages.
 func TestOnlyFormsTakeNonKeyMessages(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -129,7 +129,7 @@ func TestOnlyFormsTakeNonKeyMessages(t *testing.T) {
 		{"move", func(v *mailView) { v.startMove() }, false},
 		{"cover", func(v *mailView) { v.startCoverPicker() }, false},
 		{"labels", func(v *mailView) { v.openLabels() }, false},
-		{"folders", func(v *mailView) { v.startFolderPicker() }, false},
+		{"folders", func(v *mailView) { v.startFolderPicker() }, true},
 		{"memberships", func(v *mailView) { v.startCollectionPicker() }, false},
 	}
 
@@ -145,9 +145,8 @@ func TestOnlyFormsTakeNonKeyMessages(t *testing.T) {
 	}
 }
 
-// The folder picker's name field is the one place a non-key message reaches a picker,
-// because the field has a cursor to blink.
-func TestFolderPickerTakesMessagesOnlyWhileNaming(t *testing.T) {
+// The folder picker's filter and inline name fields take cursor-blink messages.
+func TestFolderPickerTakesMessagesWhileFilteringAndNaming(t *testing.T) {
 	view := modalViewWithPostings(t)
 	view.startFolderPicker()
 	picker := folderModal(view)
@@ -155,6 +154,10 @@ func TestFolderPickerTakesMessagesOnlyWhileNaming(t *testing.T) {
 		t.Fatal("the folder picker did not open")
 	}
 
+	if _, taken := view.modal.handleMsg(tea.WindowSizeMsg{Width: 80, Height: 24}); !taken {
+		t.Error("the filter field did not take a non-key message")
+	}
+	view.HandleContentKey(keyPress("tab"))
 	picker.cursor = len(picker.folders)
 	view.HandleContentKey(keyPress("space"))
 	if !picker.creating {
