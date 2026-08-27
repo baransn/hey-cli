@@ -90,11 +90,39 @@ root help needs the byte-exact literal in `help_test.go` updated.
 
 ### State storage
 
-Configuration (the base URL, the default linked account, the Imbox's cover, and the `onboarded` flag) is stored in `~/.config/hey-cli/config.json`; `onboarded` is read from the global file only, never from a repository's `.hey/config.json`. Credentials are stored in the system keyring (service name: `hey`) with automatic fallback to `~/.config/hey-cli/credentials.json` when the keyring is unavailable. Set `HEY_NO_KEYRING=1` to force file storage.
+Configuration (the base URL, the default linked account, the Imbox's cover, message-cache policy, and the `onboarded` flag) is stored in `~/.config/hey-cli/config.json`; `onboarded` and message-cache policy are read from the global file only, never from a repository's `.hey/config.json`. Credentials are stored in the system keyring (service name: `hey`) with automatic fallback to `~/.config/hey-cli/credentials.json` when the keyring is unavailable. Set `HEY_NO_KEYRING=1` to force file storage.
 
 ### CLI
 
 Remember to update the examples in the README when you change, add or remove CLI commands.
+
+### Local message cache
+
+`internal/messagecache` stores the full typed `generated.Message` under
+`config.CacheDir()/messages-v1`. `messagecache.Reader` binds the server and requires the
+linked account ID on every read; the resulting key is server + account + message ID.
+Never add a box, posting, label, collection, search query or other view identity to it —
+message reuse across those moves is the reason the cache exists. `sdkThreadSource` is the
+CLI seam and `viewContext.messageReader`/`mailView.readMessage` is the TUI seam. The CLI's
+all-accounts path resolves the topic's account before looking up any body; there is no
+shared `all` account namespace.
+
+The defaults are a 30-day TTL and 256 MiB maximum. `message_cache.ttl` and
+`message_cache.max_size` are global-only; `0` maximum disables reads and writes but does
+not delete existing files. Entries are actual serialized bytes, expired entries leave
+first, then least lifetime remaining, with filename as the deterministic tie-breaker.
+A single over-limit entry is returned from the SDK but not cached. Cache reads/writes are
+atomic and cross-process locked, directory scans and entry decodes are bounded, files are
+private, and corruption or storage errors degrade to a network miss. Do not turn a cache
+failure into a failed mail read.
+
+`hey cache status` reports durable size/count/settings and `hey cache clear` removes every
+server/account namespace. `--stats` reports process-local hit/miss/eviction counters.
+Logout deliberately leaves message bodies behind; documentation points shared-machine
+users to the explicit clear command. Cached HTML is still untrusted and must pass through
+`htmlutil.ToMarkdown`, `mail.NewEntry` and the existing terminal-safety boundaries — never
+cache rendered Markdown or terminal output instead. Use fake clocks and temporary roots
+in tests; do not sleep to test TTL.
 
 ### HTML content
 

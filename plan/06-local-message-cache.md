@@ -138,10 +138,51 @@ Use a fake clock and temporary cache directory. Unit tests must not sleep for TT
 - Privacy, configuration, and cache controls are documented.
 - `make check`, race tests, and relevant smoke/manual checks pass.
 
-## Commit
+## Completion
 
-Suggested commit title:
+Completed on `feature/tui-keybindings-navigation` in:
 
 ```text
-Add a local message cache
+f45e8cf Add a local message cache
 ```
+
+Final policy decisions:
+
+- Cache root: `config.CacheDir()/messages-v1`.
+- Identity: canonical server + positive linked-account ID + message ID, hashed for the
+  filename. View/source identity is absent.
+- Default TTL: `30d`; configured TTL accepts Go durations and a day suffix, up to `365d`.
+- Default maximum: `256MiB`; configured sizes use whole `B`/`KiB`/`MiB`/`GiB` values up
+  to `4GiB`.
+- `message_cache.max_size: "0"` disables reads and writes without deleting files; a later
+  re-enable may reuse entries that have not expired. `hey cache clear` is the deletion
+  control.
+- Logout removes credentials but retains cached bodies. Shared-machine users are told to
+  run `hey cache clear` explicitly.
+
+The implementation stores full typed SDK messages and integrates through one shared
+`messagecache.Reader`: `sdkThreadSource` for CLI hydration and `viewContext` for TUI thread
+opens. An all-accounts CLI read resolves the topic's positive account ID before looking up
+bodies; no `all` namespace exists. Attachment-save reads use the same reader when the SDK
+client is account-scoped.
+
+Entries use actual serialized bytes, atomic replacement, restrictive permissions and a
+cross-process flock. Reads coalesce per key inside a process. Expiration is removed before
+deterministic least-lifetime eviction; corrupt, oversized, scan-limited and storage-error
+paths return to the SDK result rather than failing a successful mail read. Cached content
+still enters through `mail.NewEntry`/`htmlutil.ToMarkdown` and the terminal-safety model.
+
+`hey cache status`, `hey cache clear`, config show/set, doctor and `--stats` provide the
+controls and diagnostics. A smoke test covers status/clear; manual acceptance confirmed a
+cold CLI thread read followed by cache hits. `make check`, `make race-test`, `make build`
+and smoke-test compilation pass.
+
+## Commit
+
+Implementation commit:
+
+```text
+f45e8cf Add a local message cache
+```
+
+Keep this completion/handoff documentation in its own following commit.

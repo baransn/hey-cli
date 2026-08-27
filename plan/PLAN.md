@@ -18,18 +18,20 @@ Work is on:
 feature/tui-keybindings-navigation
 ```
 
-It is based on `feature/ghostty-mail-reader`. Phases 1–5 are complete and committed:
+It is based on `feature/ghostty-mail-reader`. Phases 1–6 are complete and committed:
 
 - configurable actions, global-only config, CLI tooling and doctor diagnostics;
 - less-like reader scrolling and internal search;
 - indexed mail lists, bounded jumps and Mutt-like local limits;
 - shared Contacts/Screener navigation and complete picker/form/calendar/journal remapping;
 - recoverable bundle/thread opens, staged bulk labels, complete selected Paper Trail moves,
-  and server-authoritative reply recipients.
+  and server-authoritative reply recipients;
+- a bounded local typed-message cache shared by CLI thread hydration and TUI thread opens,
+  keyed only by server, linked account and message ID.
 
-The Phase 5 handoff is in `05-complete-remapping-and-docs.md`. Phase 6 may begin from this
-stable checkpoint; do not reintroduce literal TUI actions or source-scoped message-cache
-keys.
+The final handoff is in `06-local-message-cache.md`. Do not reintroduce literal TUI
+actions, source-scoped cache keys, unbounded cache I/O, or cache failures that turn a
+successful network read into lost mail.
 
 ## Phases
 
