@@ -39,6 +39,8 @@ type viewContext struct {
 }
 
 // sectionView is the interface every top-level section must implement.
+type viewStatus interface{ Status() string }
+
 type sectionView interface {
 	// Init returns the command to run when this section becomes active.
 	Init() tea.Cmd

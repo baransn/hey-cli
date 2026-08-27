@@ -676,6 +676,9 @@ func (m model) View() tea.View {
 		content = overlayAt(content, toast, x, 0, m.width, m.contentHeight())
 	}
 	b.WriteString(content)
+	if status := m.status(); status != "" {
+		b.WriteString("\n" + status)
+	}
 
 	helpView := m.renderedHelpView()
 	helpH := 0
@@ -695,6 +698,20 @@ func (m model) View() tea.View {
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
+}
+
+func (m model) status() string {
+	if provider, ok := m.activeView.(viewStatus); ok {
+		return provider.Status()
+	}
+	return ""
+}
+
+func (m model) statusHeight() int {
+	if m.status() != "" {
+		return 1
+	}
+	return 0
 }
 
 func (m *model) updateHelpBindings() {
@@ -814,9 +831,9 @@ func (m model) contentHeight() int {
 	if helpHeight := m.renderedHelpHeight(); helpHeight > 0 {
 		footerHeight = helpHeight + 3
 	}
-	statusHeight := 0
+	statusHeight := m.statusHeight()
 	if m.mailWatchNotice() != "" {
-		statusHeight = 1
+		statusHeight++
 	}
 	return max(m.height-headerHeight-footerHeight-statusHeight, 1)
 }

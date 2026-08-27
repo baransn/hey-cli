@@ -7,7 +7,8 @@ import (
 	"sync"
 
 	"charm.land/glamour/v2"
-	"github.com/charmbracelet/x/ansi"
+	glamouransi "charm.land/glamour/v2/ansi"
+	xansi "github.com/charmbracelet/x/ansi"
 
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 )
@@ -20,8 +21,9 @@ const DefaultWidth = 80
 const maxCachedRenderers = 8
 
 var (
-	renderersMutex sync.Mutex
-	renderers      = map[int]*glamour.TermRenderer{}
+	renderersMutex  sync.Mutex
+	renderers       = map[int]*glamour.TermRenderer{}
+	readerRenderers = map[int]*glamour.TermRenderer{}
 )
 
 // Render renders Markdown as styled terminal output wrapped to width. It falls
@@ -36,12 +38,28 @@ var (
 // characters it was written with, because the HTML it came from already decoded
 // the entities that were meant to be decoded.
 func Render(md htmlutil.Markdown, width int) string {
-	return render(md.String(), width)
+	return renderWith(md.String(), width, cachedRenderer, nil)
+}
+
+// RenderReader renders Markdown for an interactive mail reader. Link labels carry their
+// exact destination through OSC 8 without printing that destination beside the prose,
+// and images use a compact linked marker instead of exposing their proxy URL. Bare URLs
+// remain visible because the sender wrote them as visible content.
+func RenderReader(md htmlutil.Markdown, width int) string {
+	return renderReader(md.String(), width)
 }
 
 // render is Render for the package's own tests and fallbacks, which hand it Markdown
 // text directly; everything outside the package goes through the sealed type.
 func render(md string, width int) string {
+	return renderWith(md, width, cachedRenderer, nil)
+}
+
+func renderReader(md string, width int) string {
+	return renderWith(simplifyLinkedImages(md), width, cachedReaderRenderer, compactLabeledLinks)
+}
+
+func renderWith(md string, width int, rendererFor func(int) (*glamour.TermRenderer, error), transform func(string) string) string {
 	safe, forGlamour, deep := prepareSource(md)
 	if strings.TrimSpace(safe) == "" {
 		return ""
@@ -50,7 +68,7 @@ func render(md string, width int) string {
 		width = DefaultWidth
 	}
 
-	renderer, err := cachedRenderer(width)
+	renderer, err := rendererFor(width)
 	if err != nil || deep {
 		return contain(LinkifyURLs(safe))
 	}
@@ -58,6 +76,9 @@ func render(md string, width int) string {
 	out, err := renderer.Render(forGlamour)
 	if err != nil {
 		return contain(LinkifyURLs(safe))
+	}
+	if transform != nil {
+		out = transform(out)
 	}
 
 	return contain(trimBlankLines(LinkifyURLs(out)))
@@ -69,7 +90,7 @@ func render(md string, width int) string {
 func trimBlankLines(s string) string {
 	var lines []string
 	for _, line := range strings.Split(s, "\n") {
-		if strings.TrimSpace(ansi.Strip(line)) == "" {
+		if strings.TrimSpace(xansi.Strip(line)) == "" {
 			if len(lines) > 0 && lines[len(lines)-1] == "" {
 				continue
 			}
@@ -82,29 +103,38 @@ func trimBlankLines(s string) string {
 }
 
 func cachedRenderer(width int) (*glamour.TermRenderer, error) {
+	return cachedRendererWithStyle(width, renderers, terminalStyle, false)
+}
+
+func cachedReaderRenderer(width int) (*glamour.TermRenderer, error) {
+	return cachedRendererWithStyle(width, readerRenderers, readerStyle, true)
+}
+
+func cachedRendererWithStyle(width int, cache map[int]*glamour.TermRenderer, style glamouransi.StyleConfig, inlineTableLinks bool) (*glamour.TermRenderer, error) {
 	renderersMutex.Lock()
 	defer renderersMutex.Unlock()
 
-	if renderer, ok := renderers[width]; ok {
+	if renderer, ok := cache[width]; ok {
 		return renderer, nil
 	}
 
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(terminalStyle),
+		glamour.WithStyles(style),
 		glamour.WithWordWrap(width),
 		// Email leans on line breaks — signatures, addresses, quoted replies —
 		// so a break in the source is a break on screen.
 		glamour.WithPreservedNewLines(),
+		glamour.WithInlineTableLinks(inlineTableLinks),
 	)
 	if err != nil {
 		return nil, err
 	}
-	if len(renderers) >= maxCachedRenderers {
-		for cached := range renderers {
-			delete(renderers, cached)
+	if len(cache) >= maxCachedRenderers {
+		for cached := range cache {
+			delete(cache, cached)
 			break
 		}
 	}
-	renderers[width] = renderer
+	cache[width] = renderer
 	return renderer, nil
 }

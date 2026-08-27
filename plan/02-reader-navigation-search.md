@@ -12,6 +12,80 @@ Make the open-message reader behave like a modern internal less pager while pres
 
 Do not invoke `$PAGER` for normal reading. The internal viewport is the source of truth.
 
+## Completion and handoff
+
+**Phase 2 is complete, manually accepted, and committed.** The operator tested the implementation and reported that it looks good.
+
+Implementation commit:
+
+```text
+dfeda5f Add less-like TUI reader navigation
+```
+
+The commit is on `feature/tui-keybindings-navigation` after the Phase 1 commit `c794585`. It also updates the workflow in `plan/PLAN.md`: after operator testing, implementation code must be committed before a phase plan is updated, and the handoff-only plan update is committed separately before the next agent starts.
+
+### What landed
+
+- Configurable reader actions for line, page, half-page, top, bottom, horizontal, search, next-match, and previous-match navigation.
+- Literal case-insensitive internal search over thread/entry subjects, sender names and addresses, rendered bodies and summaries, and attachment filenames. Dates, separators, attachment types/sizes, and other chrome remain visible but unsearchable.
+- ANSI-aware, grapheme-aware highlighting using visible terminal-cell coordinates while preserving the original rendered content. All matches are highlighted, the selected match is distinct, `n`/`N` wrap, and the viewport reveals the selected result.
+- A Bubbles text-input modal for `/`. Empty Enter clears; Escape preserves the active query; loading another thread or leaving the reader clears all reader-search state.
+- A reusable optional `viewStatus` provider consumed by the root model. The reader reports `Top`, `Bot`, or percentage plus match/query state, with sanitization and width bounding.
+- Root layout accounting for the status row, including dynamic transitions into and out of a reader without another terminal resize.
+- Reader help generated from all resolved aliases, with common unmodified actions before modifier chords.
+- Coalesced searchable document spans, keeping containment checks proportional to searchable fields rather than visible graphemes.
+
+### Design context to preserve
+
+- `internal/tui/reader_search.go` owns the search document, visible-coordinate index, highlighting, and query modal. Do not replace it with search over one stripped arbitrary string: field boundaries are how dates and attachment metadata stay excluded.
+- Entry rendering in `internal/tui/mail.go` writes searchable and unsearchable pieces explicitly. Sender addresses are shown beside names so address matches can be highlighted. Attachment rendering sits beside document construction for the same reason.
+- Search goes through the existing modal/input-capture path, so global key handling cannot steal text-editing keys. Existing modal precedence and hardwired Escape/Ctrl+C rules are unchanged.
+- Existing reader mutations (`u`, `f`, `r`, `p`), attachment actions, Kitty image content, safe Markdown rendering, and terminal sanitization remain on their existing paths.
+- Search state is cleared before a newly loaded topic is installed and on reader exit. Escape from the search prompt alone does not clear or replace the active query.
+- `TestModelResizesForReaderStatusWithoutAnotherTerminalResize` covers opening and leaving the reader at several widths without an intervening `WindowSizeMsg`.
+
+Files in the implementation commit:
+
+```text
+internal/tui/attachments.go
+internal/tui/keymap_test.go
+internal/tui/mail.go
+internal/tui/mail_test.go
+internal/tui/reader_search.go
+internal/tui/reader_search_test.go
+internal/tui/section_view.go
+internal/tui/tui.go
+internal/tui/tui_test.go
+internal/tuikeymap/keymap.go
+plan/PLAN.md
+```
+
+There are no SDK, dependency, CLI surface, or README changes in this phase.
+
+### Validation
+
+Completed after the final status-layout regression and searchable-span coalescing changes:
+
+```text
+go test ./internal/tui ./internal/tuikeymap   # passed
+make test                                    # passed
+make check                                   # passed
+make build                                   # passed
+git diff --check                             # passed
+```
+
+The environment initially lacked `golangci-lint` on `PATH`. The pinned v2.11.1 binary was installed at `/tmp/hey-cli-tools/golangci-lint`, and the successful full check used:
+
+```bash
+PATH="/tmp/hey-cli-tools:$PATH" make check
+```
+
+A later agent can reuse that path if it still exists or install the pinned tools with `make tools`.
+
+### Next agent
+
+Begin [Phase 3: Indexed mail-list navigation and bounded jumps](03-indexed-list-navigation.md). Phase 2 has no known remaining implementation work. Do not modify or stage the unrelated untracked `.pi/` directory.
+
 ## Reader actions and defaults
 
 Add these actions to the working catalog:

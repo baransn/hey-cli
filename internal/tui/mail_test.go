@@ -532,6 +532,134 @@ func TestMailViewReportsFailureToMarkOpenedThreadSeen(t *testing.T) {
 
 // --- Posting actions ---
 
+func TestMailViewUnseenKeyMarksOpenThreadUnseenAndReturnsToImbox(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	msg := runCmd(v.HandleContentKey(keyPress("u")))
+	done, ok := msg.(postingUnseenMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("unseen command returned %#v", msg)
+	}
+	if done.boxID != 2 || done.postingID != 100 {
+		t.Errorf("action = %+v, want box 2 and posting 100", done)
+	}
+	if recorded.method != http.MethodPost || recorded.path != "/postings/unseen.json" {
+		t.Errorf("request = %s %s, want POST /postings/unseen.json", recorded.method, recorded.path)
+	}
+	if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 100 {
+		t.Errorf("posting_ids = %v, want [100]", recorded.body.PostingIDs)
+	}
+
+	imboxLoad, consumed := v.Update(done)
+	if !consumed || imboxLoad == nil {
+		t.Fatal("successful unseen action should return to and load the Imbox")
+	}
+	if v.inThread || v.currentBoxID() != 1 {
+		t.Errorf("view after unseen = inThread:%v box:%d, want list in Imbox", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewUnseenKeyFailureKeepsThreadOpen(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	done := runCmd(v.HandleContentKey(keyPress("u"))).(postingUnseenMsg)
+	if done.err == nil {
+		t.Fatal("failed unseen action should carry an error")
+	}
+	cmd, consumed := v.Update(done)
+	if !consumed || cmd == nil {
+		t.Fatal("failed unseen action should report its error")
+	}
+	if !v.inThread || v.currentBoxID() != 2 {
+		t.Errorf("view after failed unseen = inThread:%v box:%d, want open thread in Feed", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewUnseenKeyWaitsForAutomaticMarkSeen(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.inThread = true
+	v.topicPostingID = 100
+	v.openingSeen = map[int64]struct{}{100: {}}
+	v.pendingMutations = 1
+
+	if cmd := v.HandleContentKey(keyPress("u")); cmd != nil {
+		t.Errorf("unseen should wait for automatic mark seen, got command %v", cmd)
+	}
+	if _, pending := v.pendingUnseen[100]; !pending {
+		t.Fatal("unseen action was not held for automatic mark seen")
+	}
+
+	cmd, consumed := v.Update(postingSeenMsg{boxID: 1, sourceKind: mail.KindBox, postingID: 100})
+	if !consumed || cmd == nil {
+		t.Fatal("automatic mark seen completion should start the unseen action")
+	}
+	msg := runCmd(cmd)
+	if _, ok := msg.(postingUnseenMsg); !ok {
+		t.Fatalf("deferred unseen command returned %#v", msg)
+	}
+	if recorded.path != "/postings/unseen.json" {
+		t.Errorf("request path = %q, want /postings/unseen.json", recorded.path)
+	}
+}
+
+func TestMailViewPaperTrailKeyMovesOpenThreadAndReturnsToImbox(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	msg := runCmd(v.HandleContentKey(keyPress("p")))
+	done, ok := msg.(postingActionDoneMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("paper trail command returned %#v", msg)
+	}
+	if done.boxID != 2 || done.postingID != 100 || done.effect != postingActionRemove || !done.returnToImbox {
+		t.Errorf("action = %+v, want box 2, posting 100, remove, and return to Imbox", done)
+	}
+	if recorded.method != http.MethodPost || recorded.path != "/postings/moves.json" {
+		t.Errorf("request = %s %s, want POST /postings/moves.json", recorded.method, recorded.path)
+	}
+	if len(recorded.body.PostingIDs) != 1 || recorded.body.PostingIDs[0] != 100 {
+		t.Errorf("posting_ids = %v, want [100]", recorded.body.PostingIDs)
+	}
+	if recorded.body.BoxID == nil || *recorded.body.BoxID != 5 {
+		t.Errorf("box_id = %v, want 5", recorded.body.BoxID)
+	}
+
+	imboxLoad, consumed := v.Update(done)
+	if !consumed || imboxLoad == nil {
+		t.Fatal("successful Paper Trail action should return to and load the Imbox")
+	}
+	if v.inThread || v.currentBoxID() != 1 {
+		t.Errorf("view after Paper Trail move = inThread:%v box:%d, want list in Imbox", v.inThread, v.currentBoxID())
+	}
+}
+
+func TestMailViewPaperTrailKeyFailureKeepsThreadOpen(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	done := runCmd(v.HandleContentKey(keyPress("p"))).(postingActionDoneMsg)
+	if done.err == nil {
+		t.Fatal("failed Paper Trail action should carry an error")
+	}
+	cmd, consumed := v.Update(done)
+	if !consumed || cmd == nil {
+		t.Fatal("failed Paper Trail action should report its error")
+	}
+	if !v.inThread || v.currentBoxID() != 2 {
+		t.Errorf("view after failed Paper Trail move = inThread:%v box:%d, want open thread in Feed", v.inThread, v.currentBoxID())
+	}
+}
+
 func TestMailViewPostingKeysCallExpectedEndpoints(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -2476,10 +2604,13 @@ func TestMailViewAlwaysRendersAttachmentPanelAndTextMarker(t *testing.T) {
 	})
 
 	view := v.View()
-	for _, want := range []string{"Image: ", "Attachments", "chart.png", "image/png", "1.5 KB"} {
+	for _, want := range []string{"▧ chart.png", "Attachments", "chart.png", "image/png", "1.5 KB"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("thread view does not contain %q: %q", want, view)
 		}
+	}
+	if strings.Contains(view, "/rails/blobs/chart.png") {
+		t.Errorf("text fallback exposes the image URL: %q", view)
 	}
 	if strings.ContainsRune(view, placeholder) {
 		t.Errorf("text fallback contains an invisible Kitty placeholder: %q", view)
@@ -2881,8 +3012,151 @@ func TestMailViewHelpBindingsInThread(t *testing.T) {
 	v := mailWithPostings()
 	v.inThread = true
 	bindings := v.HelpBindings()
-	if len(bindings) != 2 || bindings[0].key != "r" || bindings[1].key != "f" {
-		t.Errorf("thread mode should offer reply and forward, got %v", bindings)
+	keys := make(map[string]bool)
+	for _, binding := range bindings {
+		if binding.key == "/" {
+			keys[binding.key] = true
+			continue
+		}
+		for _, key := range strings.Split(binding.key, "/") {
+			keys[key] = true
+		}
+	}
+	for _, key := range []string{"r", "f", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
+		if !keys[key] {
+			t.Errorf("thread mode missing help binding %q: %v", key, bindings)
+		}
+	}
+}
+
+func TestMailViewRendersAndSearchesReaderFields(t *testing.T) {
+	fields := []struct {
+		name  string
+		query string
+	}{
+		{name: "subject", query: "return request"},
+		{name: "sender name", query: "Alice Rivera"},
+		{name: "sender email", query: "alice@example.com"},
+		{name: "body", query: "approval code"},
+		{name: "attachment", query: "signed-agreement.pdf"},
+	}
+	for _, field := range fields {
+		t.Run(field.name, func(t *testing.T) {
+			v := newMailView(testVC())
+			v.topicName = "Quarterly return request"
+			v.entries = []mail.Entry{{
+				ID:      501,
+				Creator: mail.Contact{Name: "Alice Rivera", EmailAddress: "alice@example.com"},
+				Body:    htmlutil.ToMarkdown("<p>Please send the approval code.</p>"),
+			}}
+			v.attachments = []messageAttachment{{MessageID: 501, Filename: "signed-agreement.pdf"}}
+			v.rebuildTopicContent()
+			v.applyReaderSearch(field.query)
+			if len(v.readerMatches) == 0 {
+				t.Fatalf("%s query %q found no reader match in %q", field.name, field.query, stripANSI(v.topicContent))
+			}
+		})
+	}
+}
+
+func TestMailViewReaderSearchExcludesDates(t *testing.T) {
+	created := time.Date(2026, 8, 18, 16, 5, 0, 0, time.UTC)
+	v := newMailView(testVC())
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, CreatedAt: created, Body: htmlutil.ToMarkdown("<p>No dates in the body.</p>")}}
+	v.rebuildTopicContent()
+	displayedDate := formatDisplayDateTime(created)
+	if !strings.Contains(stripANSI(v.topicContent), displayedDate) {
+		t.Fatalf("reader does not display date %q", displayedDate)
+	}
+
+	v.applyReaderSearch(displayedDate)
+	if len(v.readerMatches) != 0 {
+		t.Fatalf("date query matched the reader: %#v", v.readerMatches)
+	}
+}
+
+func TestMailViewReaderSearchWrapsAndClearsOnExit(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicName = "Needle"
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, Body: htmlutil.ToMarkdown("<p>needle twice: needle</p>")}}
+	v.rebuildTopicContent()
+	v.applyReaderSearch("needle")
+	if len(v.readerMatches) != 3 || v.readerMatchIndex != 0 {
+		t.Fatalf("initial search = %d matches at %d, want 3 at 0", len(v.readerMatches), v.readerMatchIndex)
+	}
+
+	v.moveReaderMatch(-1)
+	if v.readerMatchIndex != 2 {
+		t.Errorf("previous match did not wrap to 2: %d", v.readerMatchIndex)
+	}
+	v.moveReaderMatch(1)
+	if v.readerMatchIndex != 0 {
+		t.Errorf("next match did not wrap to 0: %d", v.readerMatchIndex)
+	}
+	v.applyReaderSearch("")
+	if v.readerQuery != "" || len(v.readerMatches) != 0 {
+		t.Errorf("empty search did not clear: query=%q matches=%v", v.readerQuery, v.readerMatches)
+	}
+	v.applyReaderSearch("needle")
+	v.ExitThread()
+	if v.readerQuery != "" || len(v.readerMatches) != 0 {
+		t.Errorf("thread exit did not clear search: query=%q matches=%v", v.readerQuery, v.readerMatches)
+	}
+}
+
+func TestMailViewReaderSearchEscapeKeepsActiveQuery(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicName = "Quarterly planning"
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, Body: htmlutil.ToMarkdown("<p>planning</p>")}}
+	v.rebuildTopicContent()
+	v.applyReaderSearch("planning")
+
+	v.HandleContentKey(keyPress("/"))
+	form := modalOf[*readerSearchForm](v)
+	if form == nil {
+		t.Fatal("/ did not open reader search")
+	}
+	form.input.SetValue("replacement")
+	v.HandleContentKey(keyPress("esc"))
+	if v.readerQuery != "planning" {
+		t.Errorf("escape replaced active query with %q", v.readerQuery)
+	}
+}
+
+func TestMailViewReaderStatus(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicViewport.SetHeight(5)
+	v.topicContent = strings.Repeat("line\n", 20)
+	v.topicViewport.SetContent(v.topicContent)
+
+	if got := v.Status(); got != "Top" {
+		t.Errorf("status at top = %q", got)
+	}
+	v.topicViewport.ScrollDown(3)
+	if got := v.Status(); !strings.HasSuffix(got, "%") {
+		t.Errorf("status in middle = %q", got)
+	}
+	v.topicViewport.GotoBottom()
+	if got := v.Status(); got != "Bot" {
+		t.Errorf("status at bottom = %q", got)
+	}
+	v.readerQuery = "return request"
+	v.readerMatches = []readerMatch{{line: 2}, {line: 4}, {line: 8}}
+	v.readerMatchIndex = 1
+	if got := v.Status(); !strings.Contains(got, "match 2/3 · search: return request") {
+		t.Errorf("search status = %q", got)
+	}
+	v.vc.width = 20
+	v.readerQuery = "request\x1b[31m\nsecond line"
+	if got := v.Status(); strings.ContainsAny(stripANSI(got), "\n\r") || strings.Contains(got, "\x1b") || lipgloss.Width(got) > v.vc.width {
+		t.Errorf("search status did not sanitize and bound the query: %q", got)
+	}
+	v.readerMatches = nil
+	if got := v.Status(); !strings.Contains(got, "match 0/0") {
+		t.Errorf("no-match status = %q", got)
 	}
 }
 

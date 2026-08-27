@@ -148,16 +148,13 @@ because both were mis-stated here before:
   `internal/threadload/sdk.go` classifies a failed message read by status before size —
   an oversized 500 is still systemic and an oversized 404 is still just a missing
   message; only an oversized success is `over_limit`.
-- **A reply's recipients come from the entry it answers.** `Messages().Get` carries that
-  entry's `Addressed` (`directly`/`copied`/`blindcopied`), and `recipientsForReplyTo` —
-  in `internal/cmd/thread_reply.go` for `hey reply`, and in `internal/tui/compose.go` for
-  the TUI's reply form — turns it into To/CC/BCC with the entry's sender moved onto the To
-  line. That last part is haystack's `directly_address_sender`, and without it a reply to
-  an inbound email reaches everyone except the person who wrote it. What HEY also does and
-  this cannot is *remove* the acting user and their aliases, catch-alls and redelivery
-  contacts: that needs `GET /entries/{id}/replies/new.json`, which the SDK does not expose
-  yet. Until it does, a reply may CC the sender back to themselves. Add that operation to
-  the SDK rather than reimplementing the exclusion rules here.
+- **A reply's recipients come from HEY's reply context for the entry it answers.**
+  `Entries().NewReply` reads `GET /entries/{id}/replies/new.json`, whose `Addressed`
+  (`directly`/`copied`/`blindcopied`) has already moved the answered entry's sender onto
+  To and removed the acting user, aliases, catch-alls and redelivery contacts. Both
+  `internal/cmd/thread_reply.go` and `internal/tui/compose.go` use that draft directly.
+  Do not reconstruct recipients from `Messages().Get`: a client cannot know the server's
+  complete acting-user exclusion set, and doing so can copy the sender on their own reply.
 
 `internal/htmlutil` provides `ToMarkdown` (HTML→Markdown), `ToText` (HTML→plain text),
 `ExtractImageURLs` and `ExtractAttachments`, which are presentation helpers rather than

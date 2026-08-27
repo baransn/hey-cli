@@ -45,82 +45,40 @@ func resolveThreadReply(ctx context.Context, threadID int64) (*threadReplyTarget
 		return nil, err
 	}
 	entryID := topic.Entries[len(topic.Entries)-1].Id
-
-	target := &threadReplyTarget{
-		EntryID:   entryID,
-		AccountID: topic.AccountId,
-		client:    threadSDK,
-	}
-	if addressed, ok := replyRecipientsFromServer(ctx, threadSDK, entryID); ok {
-		target.Addressed = addressed
-		return target, nil
-	}
-
-	message, err := threadSDK.Messages().Get(ctx, entryID)
+	draft, err := threadSDK.Entries().NewReply(ctx, entryID)
 	if err != nil {
 		return nil, apierr.FromSDK(err)
 	}
-	if message == nil {
-		return nil, apierr.ErrNotFound("message", fmt.Sprintf("%d", entryID))
+	if draft == nil {
+		return nil, apierr.ErrNotFound("reply context for message", fmt.Sprintf("%d", entryID))
 	}
 
-	addressed := recipientsForReplyTo(*message)
+	addressed := replyRecipientsFromAddressed(draft.Addressed)
 	if len(addressed.To) == 0 && len(addressed.CC) == 0 && len(addressed.BCC) == 0 {
 		return nil, apierr.ErrUsage("could not determine thread recipients")
 	}
 
-	target.Addressed = addressed
-	return target, nil
+	return &threadReplyTarget{
+		EntryID:   entryID,
+		AccountID: topic.AccountId,
+		Addressed: addressed,
+		client:    threadSDK,
+	}, nil
 }
 
-// replyRecipientsFromServer asks HEY who a reply to the entry goes to
-// (GET /entries/{id}/replies/new): the entry's sender moved onto the To line and the
-// acting user's own addresses, aliases and catch-alls excluded — the exclusion this CLI
-// cannot compute locally, and the reason a reply used to be able to CC its writer back
-// to themselves. A failed read falls back to the local computation, and so does an
-// empty answer: on a thread with yourself, everyone HEY excludes is everyone there is,
-// and the local list is what keeps that reply addressable.
-func replyRecipientsFromServer(ctx context.Context, client *hey.Client, entryID int64) (replyRecipients, bool) {
-	prefilled, err := client.Entries().NewReply(ctx, entryID)
-	if err != nil || prefilled == nil {
-		return replyRecipients{}, false
+// replyRecipientsFromAddressed keeps HEY's reply-context exclusions authoritative. The
+// server knows every acting-user alias, catch-all and redelivery contact; the client does
+// not and must not infer them from one message.
+func replyRecipientsFromAddressed(addressed generated.Addressed) replyRecipients {
+	return replyRecipients{
+		To:  addressesOf(addressed.Directly),
+		CC:  addressesOf(addressed.Copied),
+		BCC: addressesOf(addressed.Blindcopied),
 	}
-	addressed := replyRecipients{
-		To:  addressEmails(prefilled.Addressed.Directly),
-		CC:  addressEmails(prefilled.Addressed.Copied),
-		BCC: addressEmails(prefilled.Addressed.Blindcopied),
-	}
-	if len(addressed.To)+len(addressed.CC)+len(addressed.BCC) == 0 {
-		return replyRecipients{}, false
-	}
-	return addressed, true
 }
 
-// recipientsForReplyTo answers who a reply to this message goes to: the message's own
-// recipients, with whoever sent it moved onto the To line. That is what HEY does in
-// Entry::Addressed#participating_contacts_in_reply_by_kind, so a reply reaches the
-// person who wrote the message as well as everyone they wrote to.
-func recipientsForReplyTo(message generated.Message) replyRecipients {
-	sender := message.Sender.EmailAddress
-	if sender == "" {
-		sender = message.Creator.EmailAddress
-	}
-
-	recipients := replyRecipients{
-		To:  addressesOf(message.Addressed.Directly, sender),
-		CC:  addressesOf(message.Addressed.Copied, sender),
-		BCC: addressesOf(message.Addressed.Blindcopied, sender),
-	}
-	if sender != "" {
-		recipients.To = append(recipients.To, sender)
-	}
-	return recipients
-}
-
-// addressesOf answers the contacts' email addresses, dropping blanks, repeats, and the
-// one address HEY addresses directly instead.
-func addressesOf(contacts []generated.Contact, excluding string) []string {
-	seen := map[string]bool{strings.ToLower(excluding): true}
+func addressesOf(contacts []generated.Contact) []string {
+	seen := make(map[string]bool)
 	var addresses []string
 	for _, contact := range contacts {
 		address := strings.TrimSpace(contact.EmailAddress)

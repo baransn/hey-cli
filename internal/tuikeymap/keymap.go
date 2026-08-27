@@ -122,6 +122,11 @@ const (
 	ActionMailReaderPageUp             = "mail.reader.page_up"
 	ActionMailReaderHalfPageDown       = "mail.reader.half_page_down"
 	ActionMailReaderHalfPageUp         = "mail.reader.half_page_up"
+	ActionMailReaderGotoTop            = "mail.reader.goto_top"
+	ActionMailReaderGotoBottom         = "mail.reader.goto_bottom"
+	ActionMailReaderSearch             = "mail.reader.search"
+	ActionMailReaderSearchNext         = "mail.reader.search_next"
+	ActionMailReaderSearchPrevious     = "mail.reader.search_previous"
 	ActionMailReaderLeft               = "mail.reader.left"
 	ActionMailReaderRight              = "mail.reader.right"
 	ActionMailReaderReply              = "mail.reader.reply"
@@ -423,6 +428,11 @@ var actions = []Action{
 	{Name: ActionMailReaderPageUp, Context: ContextMailReader, Description: "page up", Defaults: []string{"b", "pgup"}},
 	{Name: ActionMailReaderHalfPageDown, Context: ContextMailReader, Description: "half page down", Defaults: []string{"d", "ctrl+d"}},
 	{Name: ActionMailReaderHalfPageUp, Context: ContextMailReader, Description: "half page up", Defaults: []string{"ctrl+u"}},
+	{Name: ActionMailReaderGotoTop, Context: ContextMailReader, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionMailReaderGotoBottom, Context: ContextMailReader, Description: "go to bottom", Defaults: []string{"G"}},
+	{Name: ActionMailReaderSearch, Context: ContextMailReader, Description: "search", Defaults: []string{"/"}},
+	{Name: ActionMailReaderSearchNext, Context: ContextMailReader, Description: "next search match", Defaults: []string{"n"}},
+	{Name: ActionMailReaderSearchPrevious, Context: ContextMailReader, Description: "previous search match", Defaults: []string{"N"}},
 	{Name: ActionMailReaderLeft, Context: ContextMailReader, Description: "left", Defaults: []string{"left", "h"}},
 	{Name: ActionMailReaderRight, Context: ContextMailReader, Description: "right", Defaults: []string{"right", "l"}},
 	{Name: ActionMailReaderReply, Context: ContextMailReader, Description: "reply", Defaults: []string{"r"}},

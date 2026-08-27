@@ -96,6 +96,22 @@ var terminalStyle = ansi.StyleConfig{
 	DefinitionDescription: ansi.StylePrimitive{BlockPrefix: "\n  "},
 }
 
+// readerStyle keeps link destinations in OSC 8 while removing them from the visible
+// document. An email's action label is useful prose; the tracking URL behind it is not.
+// Images get a compact linked marker until the TUI replaces them with Kitty placeholders
+// at their position in the document.
+var readerStyle = func() ansi.StyleConfig {
+	style := terminalStyle
+	style.LinkText.Underline = boolPointer(true)
+	style.LinkText.Format = "{{.text}} ↗"
+	style.ImageText.Format = "▧ {{.text}}"
+	// ImageElement renders the image source separately after its linked alt text. A
+	// non-empty template that produces nothing suppresses that visible source while
+	// leaving the alt text's OSC 8 target intact.
+	style.Image.Format = "{{if .text}}{{end}}"
+	return style
+}()
+
 func stringPointer(value string) *string { return &value }
 
 func boolPointer(value bool) *bool { return &value }

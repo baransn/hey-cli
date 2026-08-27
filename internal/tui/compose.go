@@ -416,18 +416,18 @@ func (v *mailView) loadReplyContext(topicID int64, topicName string) tea.Cmd {
 			return replyContextLoadedMsg{requestID: requestID, boxID: boxID, err: err}
 		}
 		entryID := topic.Entries[len(topic.Entries)-1].Id
-		message, err := accountSDK.Messages().Get(ctx, entryID)
+		draft, err := accountSDK.Entries().NewReply(ctx, entryID)
 		if err != nil {
 			return replyContextLoadedMsg{requestID: requestID, boxID: boxID, err: err}
 		}
-		if message == nil {
+		if draft == nil {
 			return replyContextLoadedMsg{
 				requestID: requestID,
 				boxID:     boxID,
-				err:       fmt.Errorf("message %d returned no data", entryID),
+				err:       fmt.Errorf("reply context for message %d returned no data", entryID),
 			}
 		}
-		to, cc, bcc := recipientsForReplyTo(*message)
+		to, cc, bcc := recipientsFromAddressed(draft.Addressed)
 		return replyContextLoadedMsg{
 			requestID: requestID,
 			boxID:     boxID,
@@ -442,27 +442,15 @@ func (v *mailView) loadReplyContext(topicID int64, topicName string) tea.Cmd {
 	}
 }
 
-// recipientsForReplyTo answers who a reply to this message goes to: the message's own
-// recipients, with whoever sent it moved onto the To line. That is what HEY does in
-// Entry::Addressed#participating_contacts_in_reply_by_kind, so a reply reaches the
-// person who wrote the message as well as everyone they wrote to.
-func recipientsForReplyTo(message generated.Message) (to, cc, bcc []string) {
-	sender := message.Sender.EmailAddress
-	if sender == "" {
-		sender = message.Creator.EmailAddress
-	}
-
-	to = addressesOf(message.Addressed.Directly, sender)
-	if sender != "" {
-		to = append(to, sender)
-	}
-	return to, addressesOf(message.Addressed.Copied, sender), addressesOf(message.Addressed.Blindcopied, sender)
+// recipientsFromAddressed keeps the server's reply context authoritative. HEY removes
+// the acting user's aliases, catch-alls and redelivery contacts before serving this draft;
+// a client cannot reproduce those account rules from the answered message alone.
+func recipientsFromAddressed(addressed generated.Addressed) (to, cc, bcc []string) {
+	return addressesOf(addressed.Directly), addressesOf(addressed.Copied), addressesOf(addressed.Blindcopied)
 }
 
-// addressesOf answers the contacts' email addresses, dropping blanks, repeats, and the
-// one address HEY addresses directly instead.
-func addressesOf(contacts []generated.Contact, excluding string) []string {
-	seen := map[string]bool{strings.ToLower(excluding): true}
+func addressesOf(contacts []generated.Contact) []string {
+	seen := make(map[string]bool)
 	var addresses []string
 	for _, contact := range contacts {
 		address := strings.TrimSpace(contact.EmailAddress)
