@@ -126,6 +126,7 @@ const (
 	ActionMailReaderRight              = "mail.reader.right"
 	ActionMailReaderReply              = "mail.reader.reply"
 	ActionMailReaderForward            = "mail.reader.forward"
+	ActionMailReaderSetAside           = "mail.reader.set_aside"
 	ActionMailReaderPaperTrail         = "mail.reader.paper_trail"
 	ActionMailReaderMarkUnseen         = "mail.reader.mark_unseen"
 	ActionMailReaderPreviousAttachment = "mail.reader.previous_attachment"
@@ -355,6 +356,7 @@ var actions = []Action{
 	{Name: ActionMailReaderRight, Context: ContextMailReader, Description: "right", Defaults: []string{"right", "l"}},
 	{Name: ActionMailReaderReply, Context: ContextMailReader, Description: "reply", Defaults: []string{"r"}},
 	{Name: ActionMailReaderForward, Context: ContextMailReader, Description: "forward", Defaults: []string{"f"}},
+	{Name: ActionMailReaderSetAside, Context: ContextMailReader, Description: "set aside", Defaults: []string{"a"}},
 	{Name: ActionMailReaderPaperTrail, Context: ContextMailReader, Description: "paper trail", Defaults: []string{"p"}},
 	{Name: ActionMailReaderMarkUnseen, Context: ContextMailReader, Description: "mark unseen", Defaults: []string{"u"}},
 	{Name: ActionMailReaderPreviousAttachment, Context: ContextMailReader, Description: "previous attachment", Defaults: []string{"["}},

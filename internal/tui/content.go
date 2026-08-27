@@ -91,6 +91,13 @@ const loadMoreThreshold = 5
 const noSelection = -1
 
 // contentList renders a scrollable list of postings with a cursor.
+type contentMutationAnchor struct {
+	postingID      int64
+	fallback       int
+	screenRow      int
+	preferredStart int
+}
+
 type contentList struct {
 	postings      []mail.Posting // authoritative loaded rows
 	visibleRaw    []int          // visible position to postings index
@@ -144,19 +151,6 @@ func (c *contentList) toggleCoverPeek() {
 func (c *contentList) settleCover() {
 	c.rebuildProjectionPreservingCursor()
 	c.dropCoveredSelection()
-}
-
-// removeAt takes a posting the list is finished with out of it, keeping the cursor on
-// the posting it was on.
-func (c *contentList) removeAt(index int) {
-	if index < 0 || index >= len(c.postings) {
-		return
-	}
-	c.postings = append(c.postings[:index], c.postings[index+1:]...)
-	if c.cursor > index {
-		c.cursor--
-	}
-	c.settleCover()
 }
 
 // coveredFrom is the index of the first Previously Seen posting while the cover
@@ -322,6 +316,70 @@ func (c *contentList) restoreCursor(postingID int64, fallback int) {
 	c.rebuildProjection(postingID, postingID != 0, fallback)
 }
 
+// mutationAnchor chooses a row unaffected by a local mutation. If the cursor row itself
+// changes section or leaves the list, the following unaffected row takes its place, then
+// the preceding one. This keeps filing and seen actions from carrying the viewport to the
+// changed row's new server ordering.
+func (c *contentList) mutationAnchor(changed map[int64]struct{}) contentMutationAnchor {
+	anchor := contentMutationAnchor{fallback: c.cursor, preferredStart: c.scrollOff}
+	if c.cursor == noSelection || c.visibleCount() == 0 {
+		return anchor
+	}
+	anchor.screenRow = c.postingRowFrom(c.scrollOff, c.cursor)
+	if posting := c.selectedPosting(); posting != nil {
+		if _, changes := changed[posting.ID]; !changes {
+			anchor.postingID = posting.ID
+			return anchor
+		}
+	}
+	for position := c.cursor + 1; position < c.visibleCount(); position++ {
+		if posting := c.visiblePosting(position); posting != nil {
+			if _, changes := changed[posting.ID]; !changes {
+				anchor.postingID = posting.ID
+				return anchor
+			}
+		}
+	}
+	for position := c.cursor - 1; position >= 0; position-- {
+		if posting := c.visiblePosting(position); posting != nil {
+			if _, changes := changed[posting.ID]; !changes {
+				anchor.postingID = posting.ID
+				return anchor
+			}
+		}
+	}
+	return anchor
+}
+
+func (c *contentList) restoreMutationAnchor(anchor contentMutationAnchor) {
+	c.rebuildProjection(anchor.postingID, anchor.postingID != 0, anchor.fallback)
+	if c.cursor == noSelection {
+		return
+	}
+	bestStart := c.scrollOff
+	bestDistance := c.listHeight() + 1
+	bestPreference := c.visibleCount() + 1
+	for start := 0; start <= c.cursor; start++ {
+		if c.cursor >= start+c.visibleItemsFrom(start) {
+			continue
+		}
+		row := c.postingRowFrom(start, c.cursor)
+		distance := absInt(row - anchor.screenRow)
+		preference := absInt(start - anchor.preferredStart)
+		if distance < bestDistance || (distance == bestDistance && preference < bestPreference) {
+			bestStart, bestDistance, bestPreference = start, distance, preference
+		}
+	}
+	c.scrollOff = bestStart
+}
+
+func absInt(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
 // clampCursor keeps the cursor on a row the reader can reach. With everything under the
 // cover there is no such row, and the cursor says so rather than resting on the first
 // hidden posting.
@@ -474,9 +532,18 @@ func partitionSections(postings []mail.Posting) []mail.Posting {
 // markSeen moves a posting into "Previously Seen", clearing the bubbled up
 // state the way Postings::SeenController does.
 func (c *contentList) markSeen(index int) {
+	if index < 0 || index >= len(c.postings) {
+		return
+	}
+	changed := map[int64]struct{}{c.postings[index].ID: {}}
+	anchor := c.mutationAnchor(changed)
 	c.postings[index].Seen = true
 	c.postings[index].BubbledUp = false
-	c.resort()
+	if !c.hideSeenState {
+		c.postings = partitionSections(c.postings)
+	}
+	c.restoreMutationAnchor(anchor)
+	c.dropCoveredSelection()
 }
 
 // markUnseen moves a posting to the front of "New for You", including one the reader is
@@ -513,11 +580,7 @@ func (c *contentList) removeIDs(ids []int64) {
 	for _, id := range ids {
 		removed[id] = struct{}{}
 	}
-	cursorID := int64(0)
-	if posting := c.selectedPosting(); posting != nil {
-		cursorID = posting.ID
-	}
-	fallback := c.cursor
+	anchor := c.mutationAnchor(removed)
 	kept := make([]mail.Posting, 0, len(c.postings))
 	for _, posting := range c.postings {
 		if _, remove := removed[posting.ID]; !remove {
@@ -525,9 +588,16 @@ func (c *contentList) removeIDs(ids []int64) {
 		}
 	}
 	c.postings = kept
-	c.rebuildProjection(cursorID, cursorID != 0, fallback)
+	c.restoreMutationAnchor(anchor)
 	c.keepSelected()
 	c.dropCoveredSelection()
+}
+
+func (c *contentList) removeAt(rawIndex int) {
+	if rawIndex < 0 || rawIndex >= len(c.postings) {
+		return
+	}
+	c.removeIDs([]int64{c.postings[rawIndex].ID})
 }
 
 func (c *contentList) setMutedIDs(ids []int64, muted bool) {
@@ -546,11 +616,7 @@ func (c *contentList) markSeenIDs(ids []int64) {
 	for _, id := range ids {
 		marked[id] = struct{}{}
 	}
-	cursorID := int64(0)
-	if posting := c.selectedPosting(); posting != nil {
-		cursorID = posting.ID
-	}
-	fallback := c.cursor
+	anchor := c.mutationAnchor(marked)
 	for rawIndex := range c.postings {
 		if _, ok := marked[c.postings[rawIndex].ID]; !ok {
 			continue
@@ -561,23 +627,7 @@ func (c *contentList) markSeenIDs(ids []int64) {
 	if !c.hideSeenState {
 		c.postings = partitionSections(c.postings)
 	}
-	c.rebuildProjection(cursorID, cursorID != 0, fallback)
-	c.dropCoveredSelection()
-}
-
-// resort re-partitions the list after a posting changes its seen state and
-// keeps the cursor on the same posting.
-func (c *contentList) resort() {
-	if c.hideSeenState {
-		return
-	}
-	var id int64
-	if p := c.selectedPosting(); p != nil {
-		id = p.ID
-	}
-	fallback := c.cursor
-	c.postings = partitionSections(c.postings)
-	c.rebuildProjection(id, id != 0, fallback)
+	c.restoreMutationAnchor(anchor)
 	c.dropCoveredSelection()
 }
 

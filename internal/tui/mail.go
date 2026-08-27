@@ -262,11 +262,12 @@ type unseenRequest struct {
 }
 
 type threadReturnPlace struct {
-	sourceID        int64
-	sourceKind      mail.Kind
-	openedPostingID int64
-	anchorPostingID int64
-	fallback        int
+	sourceID           int64
+	sourceKind         mail.Kind
+	openedPostingID    int64
+	anchorPostingID    int64
+	fallback           int
+	afterAutomaticSeen bool
 }
 
 // screenerCountLoadedMsg is the Screener's count read again, and with it the signed
@@ -930,6 +931,9 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			}
 		}
 		if msg.err != nil {
+			if v.openedThreadReturnPlace.openedPostingID == msg.postingID {
+				v.openedThreadReturnPlace.afterAutomaticSeen = false
+			}
 			v.noteFailure("Could not mark thread as seen", msg.err)
 			return unseenCmd, true
 		}
@@ -1208,6 +1212,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		actions := []string{
 			tuikeymap.ActionMailReaderReply,
 			tuikeymap.ActionMailReaderForward,
+			tuikeymap.ActionMailReaderSetAside,
 			tuikeymap.ActionMailReaderPaperTrail,
 			tuikeymap.ActionMailReaderMarkUnseen,
 			tuikeymap.ActionMailReaderPageDown,
@@ -1557,6 +1562,8 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 			if v.topicID != 0 {
 				return v.loadForwardContext(v.topicID, v.topicName)
 			}
+		case tuikeymap.ActionMailReaderSetAside:
+			return v.moveOpenThreadToSetAside()
 		case tuikeymap.ActionMailReaderPaperTrail:
 			return v.moveOpenThreadToPaperTrail()
 		case tuikeymap.ActionMailReaderMarkUnseen:
@@ -1838,12 +1845,18 @@ func (v *mailView) ExitDetail(back bool) {
 }
 
 func (v *mailView) ExitThread() {
-	v.openedThreadReturnPlace = threadReturnPlace{}
 	if (v.searchActive || v.bundleActive || v.seenActive) && !v.inThread && (v.requests.kind == mailRequestTopic || v.requests.kind == mailRequestSearch) {
+		v.openedThreadReturnPlace = threadReturnPlace{}
 		v.requests.cancel()
 		return
 	}
 	if v.inThread {
+		place := v.openedThreadReturnPlace
+		if place.openedPostingID == v.openThreadPostingID() && place.afterAutomaticSeen {
+			v.restoreThreadReturnPlace(place.openedPostingID)
+		} else {
+			v.openedThreadReturnPlace = threadReturnPlace{}
+		}
 		v.inThread = false
 		v.threadNotice = ""
 		v.modal = nil
@@ -1851,6 +1864,7 @@ func (v *mailView) ExitThread() {
 		v.requests.cancel()
 		return
 	}
+	v.openedThreadReturnPlace = threadReturnPlace{}
 	if v.bundleActive {
 		v.clearBundle()
 		v.requests.cancel()
@@ -2567,7 +2581,7 @@ func (v *mailView) captureThreadReturnPlace(postingID int64) {
 	}
 	v.openedThreadReturnPlace = threadReturnPlace{
 		sourceID: v.currentBoxID(), sourceKind: v.currentSourceKind(), openedPostingID: postingID,
-		anchorPostingID: anchorID, fallback: fallback,
+		anchorPostingID: anchorID, fallback: fallback, afterAutomaticSeen: !selected.Seen && !selected.BubbledUp,
 	}
 }
 
@@ -2644,18 +2658,7 @@ func postingIndexIn(postings []mail.Posting, postingID int64) int {
 }
 
 func (v *mailView) removePostingAt(rawIndex int) {
-	if rawIndex < 0 || rawIndex >= len(v.postingList.postings) {
-		return
-	}
-	fallback := v.postingList.cursor
-	selectedID := int64(0)
-	if selected := v.postingList.selectedPosting(); selected != nil {
-		selectedID = selected.ID
-	}
-	v.postingList.postings = append(v.postingList.postings[:rawIndex], v.postingList.postings[rawIndex+1:]...)
-	v.postingList.rebuildProjection(selectedID, selectedID != 0, fallback)
-	v.postingList.keepSelected()
-	v.postingList.dropCoveredSelection()
+	v.postingList.removeAt(rawIndex)
 }
 
 func (v *mailView) moveAttachmentCursor(delta int) {
@@ -2903,6 +2906,20 @@ func (v *mailView) openThreadPostingID() int64 {
 	return 0
 }
 
+func (v *mailView) moveOpenThreadToSetAside() tea.Cmd {
+	postingID := v.openThreadPostingID()
+	if postingID == 0 {
+		return nil
+	}
+	if !v.movesOutOfCurrentBox(hey.BoxKindSetAside) {
+		v.notice = "Already in Set Aside"
+		return nil
+	}
+	return v.doPostingActionReturningToImbox("Thread moved to Set Aside", v.boxMoveEffect(), v.currentBoxID(), postingID, func() error {
+		return v.vc.sdk.Postings().MoveToSetAside(v.vc.ctx, postingID)
+	})
+}
+
 func (v *mailView) moveOpenThreadToPaperTrail() tea.Cmd {
 	postingID := v.openThreadPostingID()
 	if postingID == 0 {
@@ -3041,6 +3058,7 @@ func (v *mailView) applyFolderChange(change folderChange) {
 	for _, postingID := range change.postingIDs {
 		postingIDs[postingID] = struct{}{}
 	}
+	anchor := list.mutationAnchor(postingIDs)
 	for rawIndex := range list.postings {
 		posting := &list.postings[rawIndex]
 		if _, ok := postingIDs[posting.ID]; !ok {
@@ -3065,7 +3083,7 @@ func (v *mailView) applyFolderChange(change folderChange) {
 			// it and the current postings again rather than inventing an identity here.
 		}
 	}
-	list.rebuildProjectionPreservingCursor()
+	list.restoreMutationAnchor(anchor)
 }
 
 func (v *mailView) startCollectionPicker() tea.Cmd {
@@ -3129,6 +3147,10 @@ func (v *mailView) updatePostingCollection(index int, collection mail.Collection
 }
 
 func updatePostingCollection(list *contentList, index int, collection mail.Collection, added bool) {
+	if index < 0 || index >= len(list.postings) {
+		return
+	}
+	anchor := list.mutationAnchor(map[int64]struct{}{list.postings[index].ID: {}})
 	memberships := list.postings[index].Collections
 	for i, membership := range memberships {
 		if membership.ID != collection.ID {
@@ -3136,13 +3158,13 @@ func updatePostingCollection(list *contentList, index int, collection mail.Colle
 		}
 		if !added {
 			list.postings[index].Collections = append(memberships[:i], memberships[i+1:]...)
-			list.rebuildProjectionPreservingCursor()
+			list.restoreMutationAnchor(anchor)
 		}
 		return
 	}
 	if added {
 		list.postings[index].Collections = append(memberships, collection)
-		list.rebuildProjectionPreservingCursor()
+		list.restoreMutationAnchor(anchor)
 	}
 }
 

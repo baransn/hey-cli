@@ -568,11 +568,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleKey(msg)
 	}
 
-	// Delegate to the active section view.
+	// Delegate to the active section view. Entering or leaving a mail thread changes
+	// the viewport and footer geometry at once; force one clean alt-screen frame so
+	// blank rows cannot retain cells from the view behind them.
+	wasMailThread := m.activeView == m.mailView && m.mailView.inThread
 	cmd, consumed := m.activeView.Update(msg)
 	if consumed {
 		cmd = m.syncLoading(cmd)
 		m.updateHelpBindings()
+		if m.activeView == m.mailView && wasMailThread != m.mailView.inThread {
+			cmd = tea.Batch(tea.ClearScreen, cmd)
+		}
 		return m, cmd
 	}
 	return m, m.stampViewCmd(cmd)
@@ -1055,6 +1061,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	back := keys.Action(tuikeymap.ContextGlobal, key) == tuikeymap.ActionBack
 	if msg.Key().Code == tea.KeyEscape || back {
 		if m.activeView.InThread() {
+			wasMailThread := m.activeView == m.mailView && m.mailView.inThread
 			if exiter, ok := m.activeView.(detailExiter); ok {
 				exiter.ExitDetail(back)
 			} else {
@@ -1066,7 +1073,11 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if m.activeView == m.mailView {
 				cmd = m.mailView.scheduleVisiblePrefetch()
 			}
-			return m, m.syncLoading(cmd)
+			cmd = m.syncLoading(cmd)
+			if wasMailThread && m.activeView == m.mailView && !m.mailView.inThread {
+				cmd = tea.Batch(tea.ClearScreen, cmd)
+			}
+			return m, cmd
 		}
 		if canceler, ok := m.activeView.(pendingDetailCanceler); ok && canceler.CancelPendingDetail() {
 			m.updateHelpBindings()
@@ -1114,9 +1125,13 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.updateHelpBindings()
 		return m, m.syncLoading(cmd)
 	case rowContent:
+		wasMailThread := m.activeView == m.mailView && m.mailView.inThread
 		cmd := m.activeView.HandleContentKey(msg)
 		cmd = m.syncLoading(cmd)
 		m.updateHelpBindings()
+		if m.activeView == m.mailView && wasMailThread != m.mailView.inThread {
+			cmd = tea.Batch(tea.ClearScreen, cmd)
+		}
 		return m, cmd
 	}
 

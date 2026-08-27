@@ -597,6 +597,43 @@ func TestMailViewReportsFailureToMarkOpenedThreadSeen(t *testing.T) {
 
 // --- Posting actions ---
 
+func TestMailViewEscapeReturnsToNeighborAfterOpenedThreadMovesToSeen(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 101, Name: "Before"},
+		{ID: 100, TopicID: 100, Name: "Opened"},
+		{ID: 102, Name: "After"},
+	})
+	v.postingList.moveToVisible(1)
+	v.captureThreadReturnPlace(100)
+	v.postingList.markSeen(v.postingIndex(100))
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.ExitThread()
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 102 {
+		t.Fatalf("cursor after leaving seen thread = %+v, want neighbor 102", selected)
+	}
+}
+
+func TestMailViewEscapeKeepsAlreadySeenThreadSelected(t *testing.T) {
+	v, _ := mailWithTestServer(t, http.StatusNoContent)
+	v.postingList.setPostings([]mail.Posting{
+		{ID: 101, Name: "Unseen"},
+		{ID: 100, TopicID: 100, Name: "Opened", Seen: true},
+		{ID: 102, Name: "Seen neighbor", Seen: true},
+	})
+	v.postingList.moveToVisible(1)
+	v.captureThreadReturnPlace(100)
+	v.inThread = true
+	v.topicPostingID = 100
+
+	v.ExitThread()
+	if selected := v.postingList.selectedPosting(); selected == nil || selected.ID != 100 {
+		t.Fatalf("cursor after leaving already-seen thread = %+v, want 100", selected)
+	}
+}
+
 func TestMailViewUnseenKeyMarksOpenThreadUnseenAndReturnsToImbox(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 	v.boxIndex = 1 // The Feed
@@ -749,6 +786,33 @@ func TestMailViewUnseenKeyWaitsForAutomaticMarkSeen(t *testing.T) {
 	}
 	if recorded.path != "/postings/unseen.json" {
 		t.Errorf("request path = %q, want /postings/unseen.json", recorded.path)
+	}
+}
+
+func TestMailViewSetAsideKeyMovesOpenThreadAndReturnsToImbox(t *testing.T) {
+	v, recorded := mailWithTestServer(t, http.StatusNoContent)
+	v.boxIndex = 1 // The Feed
+	v.inThread = true
+	v.topicPostingID = 100
+
+	msg := runCmd(v.HandleContentKey(keyPress("a")))
+	done, ok := msg.(postingActionDoneMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("set aside command returned %#v", msg)
+	}
+	if done.boxID != 2 || done.postingID != 100 || done.effect != postingActionRemove || !done.returnToImbox {
+		t.Errorf("action = %+v, want box 2, posting 100, remove, and return to Imbox", done)
+	}
+	if recorded.method != http.MethodPost || recorded.path != "/postings/moves.json" {
+		t.Errorf("request = %s %s, want POST /postings/moves.json", recorded.method, recorded.path)
+	}
+	if recorded.body.BoxID == nil || *recorded.body.BoxID != 3 {
+		t.Errorf("box_id = %v, want 3", recorded.body.BoxID)
+	}
+
+	imboxLoad, consumed := v.Update(done)
+	if !consumed || imboxLoad == nil || v.inThread || v.currentBoxID() != 1 {
+		t.Fatalf("view after Set Aside = consumed:%v cmd:%v inThread:%v box:%d", consumed, imboxLoad != nil, v.inThread, v.currentBoxID())
 	}
 }
 
@@ -945,8 +1009,9 @@ func TestMailViewUnseenKeysRestoreSeenAndBubbledUpThreads(t *testing.T) {
 			v, recorded := mailWithTestServer(t, http.StatusNoContent)
 			v.postingList.postings[0].Seen = !testCase.bubbledUp
 			v.postingList.postings[0].BubbledUp = testCase.bubbledUp
-			v.postingList.resort()
-			v.postingList.cursor = v.postingIndex(100)
+			v.postingList.postings = partitionSections(v.postingList.postings)
+			v.postingList.rebuildProjectionPreservingCursor()
+			v.postingList.cursor = v.postingList.visiblePositionForRaw(v.postingIndex(100))
 
 			done, ok := runCmd(v.HandleContentKey(keyPress(testCase.key))).(postingActionDoneMsg)
 			if !ok || done.err != nil || done.effect != postingActionUnseen {
@@ -3367,7 +3432,7 @@ func TestMailViewHelpBindingsInThread(t *testing.T) {
 			keys[key] = true
 		}
 	}
-	for _, key := range []string{"r", "f", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
+	for _, key := range []string{"r", "f", "a", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
 		if !keys[key] {
 			t.Errorf("thread mode missing help binding %q: %v", key, bindings)
 		}
