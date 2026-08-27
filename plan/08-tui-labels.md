@@ -24,6 +24,36 @@ This phase improves presentation and the existing label membership surface. It d
 add label colors, rename/delete labels, scrape HEY pages, or change label navigation under
 `7`.
 
+## Completion and handoff
+
+**Phase 8 is complete, manually accepted, and committed.** The operator accepted compact
+labels in Imbox rows and the reader, reader `y` membership, substring filtering, staged
+membership across filters, inline creation and post-create selection. Acceptance added one
+refinement: Down now enters the filtered choices just like Tab.
+
+Implementation commit:
+
+```text
+80f8eb5 Improve TUI label presentation and workflow
+```
+
+The implementation adds a shared bounded badge renderer without changing the two-row list
+cost, snapshots posting folders for the reader, keeps reader search/scroll stable across
+membership changes, and adds `mail.reader.labels`. The membership picker now separates
+the Bubbles-owned `mail.label_filter` context from label-choice actions, so printable
+`j`, `k` and spaces remain text while Tab or Down enters the choices. Stages are folder-ID
+based and survive filtering.
+
+Inline creation sends HEY's non-idempotent create-and-file request once, then discovers the
+new ID from typed navigation. The open picker reconciles in place onto the checked label,
+retains unrelated stages and retries discovery without repeating creation. No SDK change
+or HTML fallback was needed.
+
+Validation passed with `make check`, `make race-test`, `make build`, smoke-test compilation,
+`git diff --check`, and two manual acceptance checkpoints. A live smoke run was not part of
+this phase because its development server was unavailable. `.pi/` remains unrelated and
+untracked.
+
 ## Existing seams and API facts
 
 - `mail.Posting.Folders` already carries the authoritative labels served with ordinary
@@ -134,7 +164,7 @@ query changes.
 Use two clear focus states so configurable application keys do not steal text:
 
 - the filter field starts focused and sends ordinary editing keys to Bubbles;
-- Tab moves to the filtered choices and Shift+Tab returns to the filter;
+- Tab or Down moves to the filtered choices and Shift+Tab returns to the filter;
 - while choices are focused, resolved previous/next/stage/save bindings retain their
   existing behavior;
 - `/` focuses the filter again from the choices;
@@ -257,7 +287,7 @@ known older response.
 
 - matching is case-insensitive literal substring over sanitized display names;
 - typing is handled by Bubbles and printable `j`, `k`, spaces and Unicode remain typeable;
-- Tab/Shift+Tab and configured focus aliases switch focus correctly;
+- Tab/Down/Shift+Tab and configured focus aliases switch focus correctly;
 - stages and mixed membership survive filtering out and back in;
 - cursor restoration uses folder identity;
 - no-match, utility-row visibility, scrolling and narrow-height behavior;
@@ -320,15 +350,16 @@ filter/create lifecycle, because both affect interactive geometry and focus rout
 
 ## Commits
 
-Suggested planning commit:
+Planning:
 
 ```text
-Plan TUI label presentation and workflow
+9bf01ee Plan TUI label presentation and workflow
 ```
 
-Keep implementation and completion documentation separate. Suggested implementation
-commit:
+Implementation:
 
 ```text
-Improve TUI label presentation and workflow
+80f8eb5 Improve TUI label presentation and workflow
 ```
+
+Keep this completion/handoff documentation in its own following commit.

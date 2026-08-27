@@ -18,7 +18,7 @@ Work is on:
 feature/tui-keybindings-navigation
 ```
 
-It is based on `feature/ghostty-mail-reader`. Phases 1–7 are complete, manually accepted, and committed; Phase 8 is planned:
+It is based on `feature/ghostty-mail-reader`. Phases 1–8 are complete, manually accepted, and committed:
 
 - configurable actions, global-only config, CLI tooling and doctor diagnostics;
 - less-like reader scrolling and internal search;
@@ -29,11 +29,13 @@ It is based on `feature/ghostty-mail-reader`. Phases 1–7 are complete, manuall
 - a bounded local typed-message cache shared by CLI thread hydration and TUI thread opens,
   keyed only by server, linked account and message ID;
 - bounded visible-row TUI prefetch with synchronous warm opens, foreground cancellation,
-  account/source isolation and stable list mutation anchors.
+  account/source isolation and stable list mutation anchors;
+- compact list/reader label presentation plus filtered, inline label membership and
+  create-and-file reconciliation.
 
 The cache handoff is in `06-local-message-cache.md`; the completed visible-row prefetch
-handoff is in `07-visible-message-prefetch.md`; the next label presentation and picker work
-is specified in `08-tui-labels.md`. Do not reintroduce literal TUI actions, source-scoped
+handoff is in `07-visible-message-prefetch.md`; the completed label presentation and picker
+handoff is in `08-tui-labels.md`. Do not reintroduce literal TUI actions, source-scoped
 cache keys, unbounded cache I/O, or cache failures that turn a successful network read
 into lost mail.
 
