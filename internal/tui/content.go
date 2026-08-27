@@ -157,16 +157,56 @@ func (c *contentList) coveredFrom() int {
 	return -1
 }
 
-// itemCount is how many postings the reader can move through and act on.
-func (c *contentList) itemCount() int {
+// visibleCount is how many postings the reader can move through and act on. It is the
+// projection the cursor and displayed indices use; Phase 4 can filter it without making
+// callers reason about the backing postings slice.
+func (c *contentList) visibleCount() int {
 	if from := c.coveredFrom(); from >= 0 {
 		return from
 	}
 	return len(c.postings)
 }
 
+// itemCount is kept as the cover vocabulary used by its tests. Navigation should use the
+// visible projection instead.
+func (c *contentList) itemCount() int {
+	return c.visibleCount()
+}
+
+func (c *contentList) rawIndexForVisible(position int) int {
+	if position < 0 || position >= c.visibleCount() {
+		return -1
+	}
+	return position
+}
+
+func (c *contentList) visiblePositionForRaw(rawIndex int) int {
+	if rawIndex < 0 || rawIndex >= c.visibleCount() {
+		return -1
+	}
+	return rawIndex
+}
+
+func (c *contentList) visiblePosting(position int) *mail.Posting {
+	rawIndex := c.rawIndexForVisible(position)
+	if rawIndex < 0 {
+		return nil
+	}
+	return &c.postings[rawIndex]
+}
+
+func (c *contentList) moveToVisible(position int) {
+	if c.visibleCount() == 0 {
+		c.cursor = noSelection
+		c.scrollOff = 0
+		return
+	}
+	c.cursor = min(max(position, 0), c.visibleCount()-1)
+	c.ensureVisible()
+}
+
 func (c *contentList) dropCoveredSelection() {
-	count := c.itemCount()
+	count := c.visibleCount()
 	for id := range c.selected {
 		for i := count; i < len(c.postings); i++ {
 			if c.postings[i].ID == id {
@@ -181,12 +221,12 @@ func (c *contentList) dropCoveredSelection() {
 // cover there is no such row, and the cursor says so rather than resting on the first
 // hidden posting.
 func (c *contentList) clampCursor() {
-	if c.itemCount() == 0 {
+	if c.visibleCount() == 0 {
 		c.cursor = noSelection
 		c.scrollOff = 0
 		return
 	}
-	last := c.itemCount() - 1
+	last := c.visibleCount() - 1
 	c.cursor = min(max(c.cursor, 0), last)
 	c.scrollOff = min(c.scrollOff, last)
 	c.ensureVisible()
@@ -257,9 +297,11 @@ func (c *contentList) keepPlaceIn(postings []mail.Posting) {
 
 	c.postings = postings
 	c.cursor = 0
-	for i := range c.postings {
-		if c.postings[i].ID == cursorID {
-			c.cursor = i
+	for rawIndex := range c.postings {
+		if c.postings[rawIndex].ID == cursorID {
+			if position := c.visiblePositionForRaw(rawIndex); position >= 0 {
+				c.cursor = position
+			}
 			break
 		}
 	}
@@ -382,9 +424,11 @@ func (c *contentList) resort() {
 		id = p.ID
 	}
 	c.postings = partitionSections(c.postings)
-	for i := range c.postings {
-		if c.postings[i].ID == id {
-			c.cursor = i
+	for rawIndex := range c.postings {
+		if c.postings[rawIndex].ID == id {
+			if position := c.visiblePositionForRaw(rawIndex); position >= 0 {
+				c.cursor = position
+			}
 			break
 		}
 	}
@@ -392,22 +436,162 @@ func (c *contentList) resort() {
 }
 
 func (c *contentList) setSize(w, h int) {
+	changed := c.width != w || c.height != h
 	c.width = w
 	c.height = h
+	if changed {
+		c.clampCursor()
+	}
 }
 
 func (c *contentList) moveUp() {
 	if c.cursor > 0 {
-		c.cursor--
-		c.ensureVisible()
+		c.moveToVisible(c.cursor - 1)
 	}
 }
 
 func (c *contentList) moveDown() {
-	if c.cursor < c.itemCount()-1 {
-		c.cursor++
-		c.ensureVisible()
+	if c.cursor < c.visibleCount()-1 {
+		c.moveToVisible(c.cursor + 1)
 	}
+}
+
+func (c *contentList) moveToTop() {
+	c.moveToVisible(0)
+}
+
+func (c *contentList) moveToBottom() {
+	c.moveToVisible(c.visibleCount() - 1)
+}
+
+func (c *contentList) pageDown() {
+	c.moveWindowByRows(c.listHeight())
+}
+
+func (c *contentList) pageUp() {
+	c.moveWindowByRows(-c.listHeight())
+}
+
+func (c *contentList) halfPageDown() {
+	c.moveWindowByRows(max(c.listHeight()/2, 1))
+}
+
+func (c *contentList) halfPageUp() {
+	c.moveWindowByRows(-max(c.listHeight()/2, 1))
+}
+
+// moveWindowByRows shifts the rendered window rather than guessing how many postings a
+// page contains. Section headings cost one row and each posting costs two, so preserving
+// the cursor's screen row has to be calculated from the same accounting as view.
+func (c *contentList) moveWindowByRows(delta int) {
+	if c.cursor == noSelection || delta == 0 {
+		return
+	}
+	relativeRow := c.postingRowFrom(c.scrollOff, c.cursor)
+	start := c.scrollOff
+	if delta > 0 {
+		start = c.positionAfterRows(start, delta)
+		if start == c.visibleCount()-1 {
+			start = c.bottomWindowStart()
+		}
+		if start == c.scrollOff {
+			c.moveToBottom()
+			return
+		}
+	} else {
+		start = c.positionBeforeRows(start, -delta)
+		if start == c.scrollOff {
+			c.moveToTop()
+			return
+		}
+	}
+
+	c.scrollOff = start
+	c.cursor = c.positionNearestRow(start, relativeRow)
+}
+
+func (c *contentList) positionAfterRows(start, rows int) int {
+	used := 0
+	position := start
+	for position < c.visibleCount() {
+		cost := c.rowCostAt(position)
+		if used+cost > rows {
+			break
+		}
+		used += cost
+		position++
+	}
+	if position == start && position < c.visibleCount()-1 {
+		position++
+	}
+	return min(position, c.visibleCount()-1)
+}
+
+func (c *contentList) bottomWindowStart() int {
+	start := c.visibleCount() - 1
+	used := c.rowCostAt(start)
+	for start > 0 {
+		cost := c.rowCostAt(start - 1)
+		if used+cost > c.listHeight() {
+			break
+		}
+		used += cost
+		start--
+	}
+	return max(start, 0)
+}
+
+func (c *contentList) positionBeforeRows(start, rows int) int {
+	used := 0
+	position := start
+	for position > 0 {
+		cost := c.rowCostAt(position - 1)
+		if used+cost > rows {
+			break
+		}
+		used += cost
+		position--
+	}
+	if position == start && position > 0 {
+		position--
+	}
+	return position
+}
+
+func (c *contentList) positionNearestRow(start, row int) int {
+	end := min(start+c.visibleItemsFrom(start), c.visibleCount())
+	best := start
+	bestDistance := c.listHeight() + 1
+	for position := start; position < end; position++ {
+		distance := c.postingRowFrom(start, position) - row
+		if distance < 0 {
+			distance = -distance
+		}
+		if distance < bestDistance {
+			best = position
+			bestDistance = distance
+		}
+	}
+	return best
+}
+
+func (c *contentList) postingRowFrom(start, position int) int {
+	row := 0
+	for i := start; i < position; i++ {
+		row += c.rowCostAt(i)
+	}
+	if c.sectionLabelAt(position) != "" {
+		row++
+	}
+	return row
+}
+
+func (c *contentList) rowCostAt(position int) int {
+	rows := 2
+	if c.sectionLabelAt(position) != "" {
+		rows++
+	}
+	return rows
 }
 
 // listHeight is the rows the postings get. A cover holds back its divider and
@@ -426,11 +610,8 @@ func (c *contentList) visibleItemsFrom(start int) int {
 	rows := 0
 	count := 0
 	height := c.listHeight()
-	for i := start; i < c.itemCount(); i++ {
-		postingRows := 2
-		if c.sectionLabelAt(i) != "" {
-			postingRows++
-		}
+	for i := start; i < c.visibleCount(); i++ {
+		postingRows := c.rowCostAt(i)
 		if rows+postingRows > height {
 			break
 		}
@@ -440,12 +621,17 @@ func (c *contentList) visibleItemsFrom(start int) int {
 	return max(count, 1)
 }
 
-func (c *contentList) sectionLabelAt(index int) string {
-	if c.hideSeenState || index < 0 || index >= len(c.postings) {
+func (c *contentList) sectionLabelAt(position int) string {
+	if c.hideSeenState {
 		return ""
 	}
-	section := sectionOf(c.postings[index])
-	if index == 0 || sectionOf(c.postings[index-1]) != section {
+	posting := c.visiblePosting(position)
+	if posting == nil {
+		return ""
+	}
+	section := sectionOf(*posting)
+	previous := c.visiblePosting(position - 1)
+	if previous == nil || sectionOf(*previous) != section {
 		return section.label()
 	}
 	return ""
@@ -491,10 +677,7 @@ func (c *contentList) ensureVisible() {
 // reader can reach. What is under the cover is not on screen, so it is not what a key press
 // means either.
 func (c *contentList) selectedPosting() *mail.Posting {
-	if c.cursor < 0 || c.cursor >= c.itemCount() {
-		return nil
-	}
-	return &c.postings[c.cursor]
+	return c.visiblePosting(c.cursor)
 }
 
 func (c *contentList) toggleSelected() bool {
@@ -517,7 +700,8 @@ func (c *contentList) toggleSelected() bool {
 // A thread that went under the cover between the selection and the action goes with it.
 func (c *contentList) selectedIDs() []int64 {
 	ids := make([]int64, 0, len(c.selected))
-	for _, posting := range c.postings[:c.itemCount()] {
+	for position := range c.visibleCount() {
+		posting := c.visiblePosting(position)
 		if _, exists := c.selected[posting.ID]; exists {
 			ids = append(ids, posting.ID)
 		}
@@ -529,6 +713,15 @@ func (c *contentList) clearSelected() {
 	c.selected = nil
 }
 
+// indexedListMinWidth leaves room for the cursor/read marker, a two-digit index,
+// useful subject text, and the date column. Narrower lists keep the compact status count
+// but spend their scarce row width on message metadata.
+const indexedListMinWidth = 48
+
+func (c *contentList) showsIndices() bool {
+	return c.width >= indexedListMinWidth && c.visibleCount() > 0
+}
+
 func (c *contentList) view() string {
 	if len(c.postings) == 0 {
 		return styleMuted.Render("  (empty)")
@@ -536,7 +729,7 @@ func (c *contentList) view() string {
 
 	var b strings.Builder
 	rendered := 0
-	end := min(c.scrollOff+c.visibleItemsFrom(c.scrollOff), c.itemCount())
+	end := min(c.scrollOff+c.visibleItemsFrom(c.scrollOff), c.visibleCount())
 
 	cursorMarker, cursorText := cursorStyles()
 	selectedGap := selectionStyle(lipgloss.NewStyle())
@@ -557,17 +750,21 @@ func (c *contentList) view() string {
 	// The date gets its own right-hand column, as in the HEY web app. Both
 	// lines of a row stop before the column, so the right edge stays clean.
 	dateCol := 0
-	for i := c.scrollOff; i < end; i++ {
-		dateCol = max(dateCol, lipgloss.Width(formatDisplayDate(c.postings[i].CreatedAt)))
+	for position := c.scrollOff; position < end; position++ {
+		posting := c.visiblePosting(position)
+		dateCol = max(dateCol, lipgloss.Width(formatDisplayDate(posting.CreatedAt)))
 	}
-	prefixWidth := 4 // "│ ● " or "    "
+	indexWidth := 0
+	if c.showsIndices() {
+		indexWidth = len(fmt.Sprintf("%d", c.visibleCount())) + 2
+	}
+	prefixWidth := 4 + indexWidth // "│ ● 12  " or "    " when indices are hidden
 	textWidth := max(c.width-prefixWidth-2-dateCol, 10)
 
-	for i := c.scrollOff; i < end; i++ {
-		p := c.postings[i]
-		isCursor := i == c.cursor
-
-		if label := c.sectionLabelAt(i); label != "" {
+	for position := c.scrollOff; position < end; position++ {
+		p := *c.visiblePosting(position)
+		isCursor := position == c.cursor
+		if label := c.sectionLabelAt(position); label != "" {
 			if c.cover != coverNone && sectionOf(p) == sectionPreviouslySeen {
 				fmt.Fprintln(&b, hintedSectionHeader(label, "x to cover", c.width))
 			} else {
@@ -590,7 +787,7 @@ func (c *contentList) view() string {
 			gapStyle, dot, mark = selectedGap, selectionStyle(unseenDot), selectionStyle(selectedMark)
 		}
 
-		// Line 1: [│] [●] Subject (count)                Nov 24, 2025
+		// Line 1: [│] [●] [index] Subject (count)        Nov 24, 2025
 		// The cursor shows only as the bar on the left; the row keeps its
 		// seen/unseen colors.
 		var line1 strings.Builder
@@ -605,6 +802,10 @@ func (c *contentList) view() string {
 			line1.WriteString(dot.Render("●") + gapStyle.Render(" "))
 		} else {
 			line1.WriteString(gapStyle.Render("  "))
+		}
+		if indexWidth > 0 {
+			index := fmt.Sprintf("%*d  ", indexWidth-2, position+1)
+			line1.WriteString(emphasize(styleMuted).Render(index))
 		}
 
 		// Subject: Posting.Name is the thread title, Summary is the last message excerpt
@@ -638,6 +839,9 @@ func (c *contentList) view() string {
 			line2.WriteString(cursorMarker.Render("│") + gapStyle.Render("     "))
 		} else {
 			line2.WriteString("      ")
+		}
+		if indexWidth > 0 {
+			line2.WriteString(gapStyle.Render(strings.Repeat(" ", indexWidth)))
 		}
 
 		name := p.Creator.Name

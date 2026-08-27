@@ -323,8 +323,8 @@ func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 			updated, _ = m.Update(keyPress("esc"))
 			m = updated.(model)
 			assertModelLayoutHeight(t, m)
-			if m.statusHeight() != 0 {
-				t.Fatal("leaving a thread should release its status row")
+			if m.statusHeight() != 1 {
+				t.Fatal("returning to the indexed list should keep its status row")
 			}
 		})
 	}

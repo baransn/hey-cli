@@ -1317,12 +1317,12 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 	if !consumed || firstPostings == nil || len(v.boxes) != 1 || v.folderDiscoveryErr == "" {
 		t.Fatalf("folder failure state = consumed:%v command:%v sources:%+v error:%q", consumed, firstPostings != nil, v.boxes, v.folderDiscoveryErr)
 	}
-	if !strings.Contains(v.notice, "press b to retry") {
+	if !strings.Contains(v.notice, "press y to retry") {
 		t.Errorf("notice = %q", v.notice)
 	}
 	v.Update(runCmd(firstPostings))
 
-	retry := v.HandleContentKey(keyPress("b"))
+	retry := v.HandleContentKey(keyPress("y"))
 	if retry == nil || !v.requests.loading {
 		t.Fatal("b should retry failed folder discovery")
 	}
@@ -1365,7 +1365,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v, recorded := mailWithTestServer(t, http.StatusNoContent)
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("y"))
 		if folderModal(v) == nil || !v.CapturingInput() {
 			t.Fatal("folder picker should capture input")
 		}
@@ -1394,7 +1394,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("y"))
 		if view := v.View(); !strings.Contains(view, "[x] Receipts") || !strings.Contains(view, "Remove all labels") {
 			t.Errorf("folder picker view = %q", view)
 		}
@@ -1415,7 +1415,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("y"))
 		v.HandleContentKey(keyPress("down"))
 		v.HandleContentKey(keyPress("down"))
 		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
@@ -1435,7 +1435,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 func TestMailViewFolderPickerCreatesFolder(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("y"))
 	if cmd := v.HandleContentKey(keyPress("enter")); cmd == nil || folderModal(v) == nil || !folderModal(v).creating {
 		t.Fatal("selecting create should focus the folder name input")
 	}
@@ -1467,7 +1467,7 @@ func TestMailViewFolderPickerScrollsAndSanitizesNames(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: id + 100, Kind: mail.KindFolder, Name: name})
 	}
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("y"))
 	for range 19 {
 		v.HandleContentKey(keyPress("down"))
 	}
@@ -1511,7 +1511,7 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("y"))
 	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
 	if !ok || done.err == nil {
 		t.Fatalf("folder action returned %#v, want an error", done)
@@ -1530,7 +1530,7 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 
 func TestMailViewFolderPickerRequiresNameAndCancels(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("y"))
 	v.HandleContentKey(keyPress("enter"))
 	if cmd := v.HandleContentKey(keyPress("enter")); cmd != nil {
 		t.Fatal("empty folder name should not submit")
@@ -2964,32 +2964,33 @@ func TestMailViewHelpBindings(t *testing.T) {
 	for _, b := range bindings {
 		keys[b.key] = true
 	}
-	for _, expected := range []string{"/", "r", "f", "m", "g", "e", "R", "a", "t", "s", "-"} {
+	for _, expected := range []string{"/", "r", "f", "m", "y", "e", "R", "a", "t", "s", "-"} {
 		if !keys[expected] {
 			t.Errorf("missing help binding for key %q", expected)
 		}
 	}
 }
 
-// A label scrolls rather than paging, so it advertises no page keys and p keeps meaning
-// paper trail.
-func TestMailViewLabelHelpOffersNoPageKeys(t *testing.T) {
+// A label uses the same rendered-row page movement as every mail list, while p keeps
+// meaning Paper Trail rather than an old previous-page command.
+func TestMailViewLabelHelpOffersIndexedPageMovement(t *testing.T) {
 	v := mailWithPostings()
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 	v.boxIndex = len(v.boxes) - 1
 	v.postingPaging.nextPage = "next-cursor"
 
+	bindings := v.HelpBindings()
 	var paperTrail int
-	for _, binding := range v.HelpBindings() {
-		if binding.desc == "next page" || binding.desc == "previous page" {
-			t.Errorf("label advertised a page binding: %+v", binding)
-		}
+	for _, binding := range bindings {
 		if binding.key == "p" && binding.desc == "paper trail" {
 			paperTrail++
 		}
 	}
+	if !hasHelpBinding(bindings, "pgdown") || !hasHelpBinding(bindings, "pgup") {
+		t.Errorf("label help is missing page movement: %v", bindings)
+	}
 	if paperTrail != 1 {
-		t.Errorf("label p bindings = paper-trail:%d; all=%v", paperTrail, v.HelpBindings())
+		t.Errorf("label p bindings = paper-trail:%d; all=%v", paperTrail, bindings)
 	}
 }
 
@@ -3018,7 +3019,7 @@ func TestMailViewHelpBindingsInMovePicker(t *testing.T) {
 
 func TestMailViewHelpBindingsInFolderPicker(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("y"))
 
 	bindings := v.HelpBindings()
 	if len(bindings) != 3 || bindings[0].key != "↑↓" || bindings[1].key != "enter" || bindings[2].key != "esc" {
@@ -3186,12 +3187,12 @@ func TestMailViewHelpBindingsInSearchResults(t *testing.T) {
 	for _, binding := range bindings {
 		keys[binding.key] = true
 	}
-	for _, expected := range []string{"enter", "/"} {
+	for _, expected := range []string{"enter", "/", "pgdown", "pgup", "ctrl+d", "ctrl+u", "g", "G", ";"} {
 		if !keys[expected] {
 			t.Errorf("search results missing help binding %q: %v", expected, bindings)
 		}
 	}
-	// Results scroll on rather than paging, so there are no page keys to advertise.
+	// Search results do not expose reader match navigation or posting mutations.
 	for _, gone := range []string{"n", "p"} {
 		if keys[gone] {
 			t.Errorf("search results advertised a page binding %q: %v", gone, bindings)

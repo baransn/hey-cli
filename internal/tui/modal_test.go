@@ -11,7 +11,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/mail"
 )
 
-// The nine modals used to be nine fields, and every test reached for the one it had
+// The application modals used to be separate fields, and every test reached for the one it had
 // opened. These say the same thing through the single field.
 func composeModal(v *mailView) *composeForm     { return modalOf[*composeForm](v) }
 func bulkReplyModal(v *mailView) *bulkReplyForm { return modalOf[*bulkReplyForm](v) }
@@ -54,6 +54,7 @@ func TestEveryModalCapturesInputAndDrawsItself(t *testing.T) {
 	}{
 		{"compose", func(v *mailView) { v.startCompose() }, "New message"},
 		{"search", func(v *mailView) { v.startSearch() }, "Search email"},
+		{"jump", func(v *mailView) { v.openListJump() }, "Quarterly planning notes"},
 		{"move", func(v *mailView) { v.startMove() }, "Move thread"},
 		{"cover", func(v *mailView) { v.startCoverPicker() }, "Cover the Imbox"},
 		{"labels", func(v *mailView) { v.openLabels() }, "Labels"},
@@ -90,6 +91,7 @@ func TestEscapeClosesEveryModal(t *testing.T) {
 	opens := map[string]func(*mailView){
 		"compose":     func(v *mailView) { v.startCompose() },
 		"search":      func(v *mailView) { v.startSearch() },
+		"jump":        func(v *mailView) { v.openListJump() },
 		"move":        func(v *mailView) { v.startMove() },
 		"cover":       func(v *mailView) { v.startCoverPicker() },
 		"labels":      func(v *mailView) { v.openLabels() },
@@ -120,6 +122,7 @@ func TestOnlyFormsTakeNonKeyMessages(t *testing.T) {
 	}{
 		{"compose", func(v *mailView) { v.startCompose() }, true},
 		{"search", func(v *mailView) { v.startSearch() }, true},
+		{"jump", func(v *mailView) { v.openListJump() }, true},
 		{"move", func(v *mailView) { v.startMove() }, false},
 		{"cover", func(v *mailView) { v.startCoverPicker() }, false},
 		{"labels", func(v *mailView) { v.openLabels() }, false},

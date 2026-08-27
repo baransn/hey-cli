@@ -301,7 +301,7 @@ func TestModelHelpMatchesResolvedKeys(t *testing.T) {
 	for _, binding := range m.help.bindings {
 		keys[binding.key] = true
 	}
-	for _, want := range []string{"↑ ↓", "o", "tab", "shift+tab"} {
+	for _, want := range []string{"k/↑ j/↓", "o", "tab", "shift+tab"} {
 		if !keys[want] {
 			t.Errorf("help is missing %q after the remap: %v", want, m.help.bindings)
 		}

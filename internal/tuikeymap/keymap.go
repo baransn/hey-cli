@@ -36,43 +36,50 @@ const (
 	ActionSubnavPrevious  = "navigation.subnav.previous"
 	ActionSubnavNext      = "navigation.subnav.next"
 
-	ActionMailScreener        = "mail.open_screener"
-	ActionMailBoxImbox        = "mail.navigation.imbox"
-	ActionMailBoxFeed         = "mail.navigation.feed"
-	ActionMailBoxPaperTrail   = "mail.navigation.paper_trail"
-	ActionMailBoxReplyLater   = "mail.navigation.reply_later"
-	ActionMailBoxSetAside     = "mail.navigation.set_aside"
-	ActionMailBoxBubbleUp     = "mail.navigation.bubble_up"
-	ActionMailPreviouslySeen  = "mail.navigation.previously_seen"
-	ActionMailLabels          = "mail.navigation.labels"
-	ActionMailCollections     = "mail.navigation.collections"
-	ActionMailListNext        = "mail.list.next"
-	ActionMailListPrevious    = "mail.list.previous"
-	ActionMailListOpen        = "mail.list.open"
-	ActionMailListSearch      = "mail.list.search"
-	ActionMailListCompose     = "mail.list.compose"
-	ActionMailListSelect      = "mail.list.select"
-	ActionMailListBulkReply   = "mail.list.bulk_reply"
-	ActionMailListReply       = "mail.list.reply"
-	ActionMailListForward     = "mail.list.forward"
-	ActionMailListMove        = "mail.list.move"
-	ActionMailListLabels      = "mail.list.labels"
-	ActionMailListCollections = "mail.list.collections"
-	ActionMailListSeen        = "mail.list.mark_seen"
-	ActionMailListUnseen      = "mail.list.mark_unseen"
-	ActionMailListImbox       = "mail.list.imbox"
-	ActionMailListReplyLater  = "mail.list.reply_later"
-	ActionMailListSetAside    = "mail.list.set_aside"
-	ActionMailListFeed        = "mail.list.feed"
-	ActionMailListPaperTrail  = "mail.list.paper_trail"
-	ActionMailListTrash       = "mail.list.trash"
-	ActionMailListSpam        = "mail.list.spam"
-	ActionMailListIgnore      = "mail.list.ignore"
-	ActionMailListUnignore    = "mail.list.stop_ignoring"
-	ActionMailListReload      = "mail.list.reload"
-	ActionMailListPeekCover   = "mail.list.peek_cover"
-	ActionMailListCoverArt    = "mail.list.cover_art"
-	ActionMailListUndo        = "mail.list.undo_bulk_reply"
+	ActionMailScreener             = "mail.open_screener"
+	ActionMailBoxImbox             = "mail.navigation.imbox"
+	ActionMailBoxFeed              = "mail.navigation.feed"
+	ActionMailBoxPaperTrail        = "mail.navigation.paper_trail"
+	ActionMailBoxReplyLater        = "mail.navigation.reply_later"
+	ActionMailBoxSetAside          = "mail.navigation.set_aside"
+	ActionMailBoxBubbleUp          = "mail.navigation.bubble_up"
+	ActionMailPreviouslySeen       = "mail.navigation.previously_seen"
+	ActionMailLabels               = "mail.navigation.labels"
+	ActionMailCollections          = "mail.navigation.collections"
+	ActionMailListNext             = "mail.list.next"
+	ActionMailListPrevious         = "mail.list.previous"
+	ActionMailListPageDown         = "mail.list.page_down"
+	ActionMailListPageUp           = "mail.list.page_up"
+	ActionMailListHalfPageDown     = "mail.list.half_page_down"
+	ActionMailListHalfPageUp       = "mail.list.half_page_up"
+	ActionMailListGotoTop          = "mail.list.goto_top"
+	ActionMailListGotoLoadedBottom = "mail.list.goto_loaded_bottom"
+	ActionMailListJump             = "mail.list.jump"
+	ActionMailListOpen             = "mail.list.open"
+	ActionMailListSearch           = "mail.list.search"
+	ActionMailListCompose          = "mail.list.compose"
+	ActionMailListSelect           = "mail.list.select"
+	ActionMailListBulkReply        = "mail.list.bulk_reply"
+	ActionMailListReply            = "mail.list.reply"
+	ActionMailListForward          = "mail.list.forward"
+	ActionMailListMove             = "mail.list.move"
+	ActionMailListLabels           = "mail.list.labels"
+	ActionMailListCollections      = "mail.list.collections"
+	ActionMailListSeen             = "mail.list.mark_seen"
+	ActionMailListUnseen           = "mail.list.mark_unseen"
+	ActionMailListImbox            = "mail.list.imbox"
+	ActionMailListReplyLater       = "mail.list.reply_later"
+	ActionMailListSetAside         = "mail.list.set_aside"
+	ActionMailListFeed             = "mail.list.feed"
+	ActionMailListPaperTrail       = "mail.list.paper_trail"
+	ActionMailListTrash            = "mail.list.trash"
+	ActionMailListSpam             = "mail.list.spam"
+	ActionMailListIgnore           = "mail.list.ignore"
+	ActionMailListUnignore         = "mail.list.stop_ignoring"
+	ActionMailListReload           = "mail.list.reload"
+	ActionMailListPeekCover        = "mail.list.peek_cover"
+	ActionMailListCoverArt         = "mail.list.cover_art"
+	ActionMailListUndo             = "mail.list.undo_bulk_reply"
 
 	ActionMailReaderLineDown           = "mail.reader.line_down"
 	ActionMailReaderLineUp             = "mail.reader.line_up"
@@ -131,8 +138,15 @@ var actions = []Action{
 	{Name: ActionMailLabels, Context: ContextMailNav, Description: "labels", Defaults: []string{"L"}},
 	{Name: ActionMailCollections, Context: ContextMailNav, Description: "collections", Defaults: []string{"K"}},
 
-	{Name: ActionMailListNext, Context: ContextMailList, Description: "next", Defaults: []string{"down"}},
-	{Name: ActionMailListPrevious, Context: ContextMailList, Description: "previous", Defaults: []string{"up"}},
+	{Name: ActionMailListNext, Context: ContextMailList, Description: "next", Defaults: []string{"j", "down"}},
+	{Name: ActionMailListPrevious, Context: ContextMailList, Description: "previous", Defaults: []string{"k", "up"}},
+	{Name: ActionMailListPageDown, Context: ContextMailList, Description: "page down", Defaults: []string{"pgdown"}},
+	{Name: ActionMailListPageUp, Context: ContextMailList, Description: "page up", Defaults: []string{"pgup"}},
+	{Name: ActionMailListHalfPageDown, Context: ContextMailList, Description: "half page down", Defaults: []string{"ctrl+d"}},
+	{Name: ActionMailListHalfPageUp, Context: ContextMailList, Description: "half page up", Defaults: []string{"ctrl+u"}},
+	{Name: ActionMailListGotoTop, Context: ContextMailList, Description: "go to top", Defaults: []string{"g"}},
+	{Name: ActionMailListGotoLoadedBottom, Context: ContextMailList, Description: "go to loaded bottom", Defaults: []string{"G"}},
+	{Name: ActionMailListJump, Context: ContextMailList, Description: "jump to index", Defaults: []string{";"}},
 	{Name: ActionMailListOpen, Context: ContextMailList, Description: "open", Defaults: []string{"enter"}},
 	{Name: ActionMailListSearch, Context: ContextMailList, Description: "search", Defaults: []string{"/"}},
 	{Name: ActionMailListCompose, Context: ContextMailList, Description: "compose", Defaults: []string{"c"}},
@@ -141,8 +155,8 @@ var actions = []Action{
 	{Name: ActionMailListReply, Context: ContextMailList, Description: "reply", Defaults: []string{"r"}},
 	{Name: ActionMailListForward, Context: ContextMailList, Description: "forward", Defaults: []string{"f"}},
 	{Name: ActionMailListMove, Context: ContextMailList, Description: "move", Defaults: []string{"m"}},
-	{Name: ActionMailListLabels, Context: ContextMailList, Description: "labels", Defaults: []string{"g"}},
-	{Name: ActionMailListCollections, Context: ContextMailList, Description: "collections", Defaults: []string{"k", "n"}},
+	{Name: ActionMailListLabels, Context: ContextMailList, Description: "labels", Defaults: []string{"y"}},
+	{Name: ActionMailListCollections, Context: ContextMailList, Description: "collections", Defaults: []string{"Y"}},
 	{Name: ActionMailListSeen, Context: ContextMailList, Description: "seen", Defaults: []string{"e"}},
 	{Name: ActionMailListUnseen, Context: ContextMailList, Description: "unseen", Defaults: []string{"u"}},
 	{Name: ActionMailListImbox, Context: ContextMailList, Description: "imbox", Defaults: []string{"i"}},
@@ -157,7 +171,7 @@ var actions = []Action{
 	{Name: ActionMailListReload, Context: ContextMailList, Description: "reload", Defaults: []string{"ctrl+r"}},
 	{Name: ActionMailListPeekCover, Context: ContextMailList, Description: "peek under cover", Defaults: []string{"v"}},
 	{Name: ActionMailListCoverArt, Context: ContextMailList, Description: "cover art", Defaults: []string{"ctrl+v"}},
-	{Name: ActionMailListUndo, Context: ContextMailList, Description: "undo bulk reply", Defaults: []string{"ctrl+u"}},
+	{Name: ActionMailListUndo, Context: ContextMailList, Description: "undo bulk reply", Defaults: []string{"U"}},
 
 	{Name: ActionMailReaderLineDown, Context: ContextMailReader, Description: "line down", Defaults: []string{"down", "j"}},
 	{Name: ActionMailReaderLineUp, Context: ContextMailReader, Description: "line up", Defaults: []string{"up", "k"}},

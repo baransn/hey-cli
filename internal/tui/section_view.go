@@ -41,6 +41,10 @@ type viewContext struct {
 // sectionView is the interface every top-level section must implement.
 type viewStatus interface{ Status() string }
 
+// viewCommandLine is a modal command line rendered in the bottommost footer row. Unlike a
+// status line it replaces the visible help without changing the content area's geometry.
+type viewCommandLine interface{ CommandLine() string }
+
 type sectionView interface {
 	// Init returns the command to run when this section becomes active.
 	Init() tea.Cmd
