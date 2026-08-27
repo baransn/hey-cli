@@ -18,6 +18,7 @@ import (
 	attachmentfiles "github.com/basecamp/hey-cli/internal/attachments"
 	"github.com/basecamp/hey-cli/internal/config"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // --- Shared messages ---
@@ -134,16 +135,21 @@ type model struct {
 }
 
 func newModel() model {
-	return newModelWithMailAccounts(nil, nil, "all", Watchers{})
+	return newModelWithMailAccounts(nil, nil, "all", Watchers{}, tuikeymap.Defaults())
 }
 
-func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watchers Watchers) model {
+func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, watchers Watchers, keys ...tuikeymap.Map) model {
 	theme := ResolveTheme()
 	applyTheme(theme)
 	s := newStyles()
 	ctx, cancel := context.WithCancel(context.Background())            //nolint:gosec // G118: cancel stored, called on ctrl+c
 	watchCtx, stopWatching := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel stored, called on ctrl+c
+	keymap := tuikeymap.Defaults()
+	if len(keys) > 0 && !keys[0].Empty() {
+		keymap = keys[0]
+	}
 	vc := newViewContext(ctx, rootSDK, sdk, s)
+	vc.keys = keymap
 	mv := newMailView(vc)
 	ov := newContactsView(vc)
 	cv := newCalendarView(vc)
@@ -596,7 +602,9 @@ func (m model) applyMailAccount(account mailAccountChoice, client *hey.Client) (
 	m.cancel()
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel stored, called on switch or quit
 	m.cancel = cancel
+	keys := m.vc.keys
 	m.vc = newViewContext(ctx, m.rootSDK, client, m.styles)
+	m.vc.keys = keys
 	m.vc.width = m.width
 	m.vc.height = m.contentHeight()
 	m.mailView = newMailView(m.vc)
@@ -669,10 +677,11 @@ func (m model) View() tea.View {
 	}
 	b.WriteString(content)
 
-	helpView := m.help.view()
+	helpView := m.renderedHelpView()
+	helpH := 0
 	if helpView != "" {
 		contentLines := strings.Count(b.String(), "\n")
-		helpH := strings.Count(helpView, "\n") + 1
+		helpH = strings.Count(helpView, "\n") + 1
 		footerH := 1 + helpH
 		padLines := m.height - contentLines - footerH - 1
 		for range max(padLines, 0) {
@@ -697,15 +706,18 @@ func (m *model) updateHelpBindings() {
 	var bindings []helpBinding
 
 	if m.mailAccountPicker {
-		bindings = []helpBinding{
-			{"↑↓", "account"},
-			{"enter", "switch"},
-			{"esc/q", "cancel"},
+		bindings = resolvedHelpBindings(m.vc.keys,
+			tuikeymap.ActionAccountPickerPrevious,
+			tuikeymap.ActionAccountPickerNext,
+			tuikeymap.ActionAccountPickerSelect,
+		)
+		bindings = append(bindings,
+			helpBinding{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "cancel"},
 			quitHint,
-		}
+		)
 	} else if m.err != nil {
 		bindings = []helpBinding{
-			{"esc/q", "dismiss"},
+			{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "dismiss"},
 			quitHint,
 		}
 	} else if ic, ok := m.activeView.(inputCapturer); ok && ic.CapturingInput() {
@@ -713,43 +725,46 @@ func (m *model) updateHelpBindings() {
 	} else if m.activeView.InThread() {
 		extra := m.activeView.HelpBindings()
 		bindings = make([]helpBinding, 0, 3+len(extra))
-		bindings = append(bindings,
-			helpBinding{"↑↓", "scroll"},
-			helpBinding{"esc/q", "back"},
-		)
+		if navigation, ok := m.detailNavigationHelp(); ok {
+			bindings = append(bindings, navigation)
+		}
+		bindings = append(bindings, helpBinding{"esc/" + m.vc.keys.Label(tuikeymap.ActionBack), "back"})
 		bindings = append(bindings, extra...)
 		bindings = append(bindings, quitHint)
 	} else {
 		switch m.focus {
 		case rowSection:
 			bindings = []helpBinding{
-				{"←→", "section"},
-				{"tab", "next row"},
-				{"shift+M/O/C/J", "jump"},
+				{m.helpKeyRow(tuikeymap.ActionSectionPrevious, tuikeymap.ActionSectionNext), "section"},
+				{m.vc.keys.Label(tuikeymap.ActionFocusNext), "next row"},
 				quitHint,
+			}
+			if jump := m.sectionJumpLabel(); jump != "" {
+				bindings = []helpBinding{bindings[0], bindings[1], {jump, "jump"}, bindings[2]}
 			}
 		case rowSubnav:
 			bindings = []helpBinding{
-				{"←→", "switch"},
-				{"tab", "next row"},
-				{"shift+tab", "prev row"},
+				{m.helpKeyRow(tuikeymap.ActionSubnavPrevious, tuikeymap.ActionSubnavNext), "switch"},
+				{m.vc.keys.Label(tuikeymap.ActionFocusNext), "next row"},
+				{m.vc.keys.Label(tuikeymap.ActionFocusPrevious), "prev row"},
 				quitHint,
 			}
 		case rowContent:
 			extra := m.activeView.HelpBindings()
 			bindings = make([]helpBinding, 0, 5+len(extra))
+			bindings = append(bindings, m.contentNavigationHelp()...)
 			bindings = append(bindings,
-				helpBinding{"↑↓", "navigate"},
-				helpBinding{"enter", "open"},
-				helpBinding{"tab", "next row"},
-				helpBinding{"shift+tab", "prev row"},
+				helpBinding{m.vc.keys.Label(tuikeymap.ActionFocusNext), "next row"},
+				helpBinding{m.vc.keys.Label(tuikeymap.ActionFocusPrevious), "prev row"},
 				quitHint,
 			)
 			bindings = append(bindings, extra...)
 		}
 	}
 	if m.canToggleHelp() && !m.help.hidden {
-		bindings = append(bindings, helpBinding{"?", "toggle help"})
+		if label := m.vc.keys.Label(tuikeymap.ActionToggleHelp); label != "" {
+			bindings = append(bindings, helpBinding{label, "toggle help"})
+		}
 	}
 	if m.canOpenMailAccountPicker() && !m.mailAccountPicker {
 		if ic, ok := m.activeView.(inputCapturer); !ok || !ic.CapturingInput() {
@@ -757,7 +772,7 @@ func (m *model) updateHelpBindings() {
 			if m.mailAccountDiscoveryErr != "" {
 				description = "retry accounts"
 			}
-			bindings = append(bindings, helpBinding{"ctrl+a", description})
+			bindings = append(bindings, helpBinding{m.vc.keys.Label(tuikeymap.ActionOpenAccount), description})
 		}
 	}
 	m.help.setBindings(bindings)
@@ -768,11 +783,35 @@ func (m *model) updateHelpBindings() {
 	}
 }
 
+func (m model) renderedHelpView() string {
+	view := m.help.view()
+	if view == "" {
+		return ""
+	}
+	reserved := headerHeight + 4 // one content row and the footer's three rows
+	if m.mailWatchNotice() != "" {
+		reserved++
+	}
+	maximum := max(m.height-reserved, 0)
+	lines := strings.Split(view, "\n")
+	if len(lines) > maximum {
+		lines = lines[:maximum]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m model) renderedHelpHeight() int {
+	if view := m.renderedHelpView(); view != "" {
+		return strings.Count(view, "\n") + 1
+	}
+	return 0
+}
+
 // contentHeight gives the active view every row that is not navigation or a
 // visible help footer. The footer carries two clear rows above its divider.
 func (m model) contentHeight() int {
 	footerHeight := 0
-	if helpHeight := m.help.height(); helpHeight > 0 {
+	if helpHeight := m.renderedHelpHeight(); helpHeight > 0 {
 		footerHeight = helpHeight + 3
 	}
 	statusHeight := 0
@@ -782,10 +821,111 @@ func (m model) contentHeight() int {
 	return max(m.height-headerHeight-footerHeight-statusHeight, 1)
 }
 
+// --- Help label helpers ---
+
+func (m model) detailNavigationHelp() (helpBinding, bool) {
+	var previous, next string
+	switch m.activeView {
+	case m.mailView:
+		previous, next = tuikeymap.ActionMailReaderLineUp, tuikeymap.ActionMailReaderLineDown
+	case m.contactsView:
+		previous, next = tuikeymap.ActionContactsDetailLineUp, tuikeymap.ActionContactsDetailLineDown
+	case m.journalView:
+		previous, next = tuikeymap.ActionJournalLineUp, tuikeymap.ActionJournalLineDown
+	default:
+		return helpBinding{}, false
+	}
+	label := m.helpKeyRow(previous, next)
+	return helpBinding{label, "scroll"}, label != ""
+}
+
+func (m model) contentNavigationHelp() []helpBinding {
+	var previous, next, open string
+	switch m.activeView {
+	case m.mailView:
+		previous, next, open = tuikeymap.ActionMailListPrevious, tuikeymap.ActionMailListNext, tuikeymap.ActionMailListOpen
+	case m.contactsView:
+		previous, next, open = tuikeymap.ActionContactsListPrevious, tuikeymap.ActionContactsListNext, tuikeymap.ActionContactsListOpen
+	default:
+		return nil
+	}
+	bindings := make([]helpBinding, 0, 2)
+	if label := m.helpKeyRow(previous, next); label != "" {
+		bindings = append(bindings, helpBinding{label, "navigate"})
+	}
+	if label := m.vc.keys.Label(open); label != "" {
+		bindings = append(bindings, helpBinding{label, "open"})
+	}
+	return bindings
+}
+
+// helpKeyDisplay turns one resolved alias into its help-bar spelling: the arrow-key
+// names render as glyphs the way the pre-registry help bar printed them, and every
+// other alias stays as Bubble Tea spells it.
+func helpKeyDisplay(key string) string {
+	switch tuikeymap.CanonicalKey(key) {
+	case "up":
+		return "↑"
+	case "down":
+		return "↓"
+	case "left":
+		return "←"
+	case "right":
+		return "→"
+	}
+	return key
+}
+
+// helpKeyRowLabel renders one action's aliases for a help row: joined with "/" and
+// each alias through helpKeyDisplay.
+func helpKeyRowLabel(label string) string {
+	if label == "" {
+		return ""
+	}
+	parts := strings.Split(label, "/")
+	for i, part := range parts {
+		parts[i] = helpKeyDisplay(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+// helpKeyRow joins two actions' labels for a two-ended help row such as "↑ ↓ navigate":
+// the actions are separated by a space, their aliases within an action by "/".
+func (m model) helpKeyRow(first, second string) string {
+	a := helpKeyRowLabel(m.vc.keys.Label(first))
+	b := helpKeyRowLabel(m.vc.keys.Label(second))
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	default:
+		return a + " " + b
+	}
+}
+
+// sectionJumpLabel is the key group of the section-jump help row: the primary alias
+// of every section action, joined with "/".
+func (m model) sectionJumpLabel() string {
+	labels := make([]string, 0, 4)
+	for _, action := range []string{
+		tuikeymap.ActionSectionMail,
+		tuikeymap.ActionSectionContacts,
+		tuikeymap.ActionSectionCalendar,
+		tuikeymap.ActionSectionJournal,
+	} {
+		if primary := m.vc.keys.Primary(action); primary != "" {
+			labels = append(labels, helpKeyDisplay(primary))
+		}
+	}
+	return strings.Join(labels, "/")
+}
+
 // --- Key handling ---
 
 func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	keys := m.vc.keys
 
 	if m.help.notice != "" {
 		m.help.setNotice("")
@@ -814,14 +954,14 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// An error box stands over the section until it is dismissed; nothing else should
 	// act on a screen it is covering.
 	if m.err != nil {
-		if msg.Key().Code == tea.KeyEscape || key == "q" {
+		if msg.Key().Code == tea.KeyEscape || keys.Matches(tuikeymap.ActionBack, key) {
 			m.err = nil
 			m.updateHelpBindings()
 		}
 		return m, nil
 	}
 
-	if key == "?" && m.canToggleHelp() {
+	if keys.Matches(tuikeymap.ActionToggleHelp, key) && m.canToggleHelp() {
 		return m.toggleHelp()
 	}
 
@@ -833,11 +973,11 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	if key == "ctrl+s" && m.canOpenScreener() {
+	if keys.Action(tuikeymap.ContextMailNav, key) == tuikeymap.ActionMailScreener && m.canOpenScreener() {
 		return m.openScreener()
 	}
 
-	if key == "ctrl+a" && m.canOpenMailAccountPicker() {
+	if keys.Action(tuikeymap.ContextGlobal, key) == tuikeymap.ActionOpenAccount && m.canOpenMailAccountPicker() {
 		if m.mailAccountDiscoveryErr != "" {
 			m.mailAccountDiscoveryErr = ""
 			m.updateHelpBindings()
@@ -855,10 +995,11 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if msg.Key().Code == tea.KeyEscape || key == "q" {
+	back := keys.Action(tuikeymap.ContextGlobal, key) == tuikeymap.ActionBack
+	if msg.Key().Code == tea.KeyEscape || back {
 		if m.activeView.InThread() {
 			if exiter, ok := m.activeView.(detailExiter); ok {
-				exiter.ExitDetail(key)
+				exiter.ExitDetail(back)
 			} else {
 				m.activeView.ExitThread()
 			}
@@ -877,23 +1018,24 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	if msg.Key().Code == tea.KeyTab {
-		if msg.Key().Mod == tea.ModShift {
-			m.focus = (m.focus + 2) % 3
-		} else {
-			m.focus = (m.focus + 1) % 3
-		}
+	switch keys.Action(tuikeymap.ContextGlobal, key) {
+	case tuikeymap.ActionFocusNext:
+		m.focus = (m.focus + 1) % 3
+		m.updateHelpBindings()
+		return m, nil
+	case tuikeymap.ActionFocusPrevious:
+		m.focus = (m.focus + 2) % 3
 		m.updateHelpBindings()
 		return m, nil
 	}
 
-	if sec := sectionForShortcut(key); sec >= 0 {
+	if sec := sectionForAction(keys.Action(tuikeymap.ContextGlobal, key)); sec >= 0 {
 		return m.switchSection(sec)
 	}
 
-	// Mail box shortcuts (global when in mail section)
+	// Mail navigation shortcuts (global when in mail section)
 	if m.section == sectionMail {
-		if cmd := m.mailView.handleBoxShortcut(key); cmd != nil {
+		if cmd := m.mailView.handleNavigationAction(keys.Action(tuikeymap.ContextMailNav, key)); cmd != nil {
 			m.updateHelpBindings()
 			return m, m.syncLoading(cmd)
 		}
@@ -965,7 +1107,7 @@ func (m model) hasPendingMutation() bool {
 
 func (m model) handleMailAccountKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
-	if msg.Key().Code == tea.KeyEscape || key == "q" {
+	if msg.Key().Code == tea.KeyEscape || m.vc.keys.Action(tuikeymap.ContextGlobal, key) == tuikeymap.ActionBack {
 		if !m.mailAccountSwitching {
 			m.mailAccountPicker = false
 			m.mailAccountErr = ""
@@ -976,16 +1118,16 @@ func (m model) handleMailAccountKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mailAccountSwitching {
 		return m, nil
 	}
-	switch msg.Key().Code {
-	case tea.KeyUp:
+	switch m.vc.keys.Action(tuikeymap.ContextAccountPicker, key) {
+	case tuikeymap.ActionAccountPickerPrevious:
 		if m.mailAccountCursor > 0 {
 			m.mailAccountCursor--
 		}
-	case tea.KeyDown:
+	case tuikeymap.ActionAccountPickerNext:
 		if m.mailAccountCursor < len(m.mailAccounts)-1 {
 			m.mailAccountCursor++
 		}
-	case tea.KeyEnter:
+	case tuikeymap.ActionAccountPickerSelect:
 		account := m.mailAccounts[m.mailAccountCursor]
 		if account.id == m.mailAccount.id {
 			m.mailAccountPicker = false
@@ -1243,12 +1385,12 @@ func (m model) openRequest(request OpenRequest) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleSectionKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.Key().Code {
-	case tea.KeyLeft:
+	switch m.vc.keys.Action(tuikeymap.ContextSectionNav, msg.String()) {
+	case tuikeymap.ActionSectionPrevious:
 		if m.section > 0 {
 			return m.switchSection(m.section - 1)
 		}
-	case tea.KeyRight:
+	case tuikeymap.ActionSectionNext:
 		if m.section < sectionJournal {
 			return m.switchSection(m.section + 1)
 		}
@@ -1257,10 +1399,10 @@ func (m model) handleSectionKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleSubnavKey(msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.Key().Code {
-	case tea.KeyLeft:
+	switch m.vc.keys.Action(tuikeymap.ContextSubnav, msg.String()) {
+	case tuikeymap.ActionSubnavPrevious:
 		return m.activeView.SubnavLeft()
-	case tea.KeyRight:
+	case tuikeymap.ActionSubnavNext:
 		return m.activeView.SubnavRight()
 	}
 	return nil
@@ -1270,9 +1412,9 @@ func (m model) handleSubnavKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // Run starts the TUI with the resolved mail account, the identity root client used for
 // interactive account switching, the live watchers, and an optional initial destination.
-func Run(rootSDK, sdk *hey.Client, selected string, watchers Watchers, options Options) error {
+func Run(rootSDK, sdk *hey.Client, selected string, watchers Watchers, options Options, keys ...tuikeymap.Map) error {
 	calibrateWidths(os.Stdin, os.Stdout)
-	m := newModelWithMailAccounts(rootSDK, sdk, selected, watchers)
+	m := newModelWithMailAccounts(rootSDK, sdk, selected, watchers, keys...)
 	if options.Open.valid() {
 		request := options.Open
 		m.pendingOpen = &request

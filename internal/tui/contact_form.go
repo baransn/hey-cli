@@ -8,6 +8,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type contactFormMode int
@@ -101,18 +103,18 @@ func (f *contactForm) validate() string {
 	return ""
 }
 
-func (f *contactForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *contactForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	switch keys.Action(tuikeymap.ContextContactsForm, msg.String()) {
+	case tuikeymap.ActionContactsFormPreviousField:
 		f.focus = (f.focus + len(f.inputs) - 1) % len(f.inputs)
 		return f.focusCurrent(), false
-	case msg.Key().Code == tea.KeyTab || msg.Key().Code == tea.KeyEnter:
+	case tuikeymap.ActionContactsFormNextField:
 		f.focus = (f.focus + 1) % len(f.inputs)
 		return f.focusCurrent(), false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionContactsFormSave:
 		if problem := f.validate(); problem != "" {
 			f.status = problem
 			f.isError = true
@@ -132,8 +134,13 @@ func (f *contactForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *contactForm) helpBindings() []helpBinding {
-	return []helpBinding{{"tab", "next field"}, {"ctrl+s", "save"}, {"esc", "cancel"}}
+func (f *contactForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionContactsFormNextField,
+		tuikeymap.ActionContactsFormPreviousField,
+		tuikeymap.ActionContactsFormSave,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *contactForm) view() string {
@@ -185,11 +192,14 @@ func (f *contactNoteForm) resize(width, height int) {
 	f.input.SetHeight(max(height-5, 3))
 }
 
-func (f *contactNoteForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *contactNoteForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
-	if msg.String() == "ctrl+s" {
+	if msg.Key().Code == tea.KeyEnter {
+		return f.update(msg), false
+	}
+	if keys.Action(tuikeymap.ContextContactsNoteForm, msg.String()) == tuikeymap.ActionContactsNoteFormSave {
 		if strings.TrimSpace(f.input.Value()) == "" {
 			f.status = "Note is empty; cancel and use x to delete it"
 			f.isError = true
@@ -209,8 +219,9 @@ func (f *contactNoteForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *contactNoteForm) helpBindings() []helpBinding {
-	return []helpBinding{{"ctrl+s", "save note"}, {"esc", "cancel"}}
+func (f *contactNoteForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys, tuikeymap.ActionContactsNoteFormSave)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *contactNoteForm) view() string {

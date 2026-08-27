@@ -9,6 +9,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/tui"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 var openInRunningTUI = tui.OpenInRunningTUI
@@ -67,7 +68,14 @@ func newTuiRunner(use string, hidden bool) *cobra.Command {
 			if err := requireAuth(); err != nil {
 				return err
 			}
-			return runTUI(rootSDK, sdk, cfg.AccountID, tuiWatchers(), tui.Options{Open: request, Instance: instance})
+			if err := cfg.TUI.Error(); err != nil {
+				return err
+			}
+			keys, err := tuikeymap.Resolve(cfg.TUI.Keybindings)
+			if err != nil {
+				return err
+			}
+			return runTUI(rootSDK, sdk, cfg.AccountID, tuiWatchers(), tui.Options{Open: request, Instance: instance}, keys)
 		},
 	}
 	command.Flags().Int64Var(&topicID, "topic", 0, "Open a thread by topic ID")

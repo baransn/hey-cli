@@ -297,15 +297,16 @@ func TestCoverPickerMovesAndStops(t *testing.T) {
 	picker := newCoverPicker(coverNone)
 	last := len(picker.choices) - 1
 
+	mailView := newMailView(testVC())
 	for range len(picker.choices) + 3 {
-		picker.update(tea.KeyPressMsg{Code: tea.KeyDown})
+		_, _ = picker.handleKey(mailView, tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 	if picker.cursor != last {
 		t.Errorf("cursor ran to %d, want to stop at %d", picker.cursor, last)
 	}
 
 	for range len(picker.choices) + 3 {
-		picker.update(tea.KeyPressMsg{Code: tea.KeyUp})
+		_, _ = picker.handleKey(mailView, tea.KeyPressMsg{Code: tea.KeyUp})
 	}
 	if picker.cursor != 0 {
 		t.Errorf("cursor ran to %d, want to stop at 0", picker.cursor)

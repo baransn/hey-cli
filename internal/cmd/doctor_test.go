@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/basecamp/hey-cli/internal/config"
 )
 
 // doctorChecks runs every check against a machine hey has never seen, so the
@@ -174,5 +176,79 @@ func TestDoctorBaselineSkillDiagnostics(t *testing.T) {
 	check = checkBaselineSkill()
 	if check["status"] != "ok" {
 		t.Errorf("managed skill: %v", check)
+	}
+}
+
+// --- TUI Keybindings ---
+
+func tuiKeybindingsCheck(t *testing.T, checks []map[string]string) map[string]string {
+	t.Helper()
+	for _, c := range checks {
+		if c["name"] == "TUI Keybindings" {
+			return c
+		}
+	}
+	t.Fatalf("no TUI Keybindings check in %v", checks)
+	return nil
+}
+
+func TestDoctorTUIKeybindingsValid(t *testing.T) {
+	previousCfg := cfg
+	cfg = &config.Config{BaseURL: "https://app.hey.com", AccountID: "all"}
+	t.Cleanup(func() { cfg = previousCfg })
+
+	check := tuiKeybindingsCheck(t, doctorChecks(t))
+	if check["status"] != "ok" {
+		t.Errorf("status = %q, want ok: %v", check["status"], check)
+	}
+	if check["hint"] != "hey config keys validate" {
+		t.Errorf("hint = %q, want the validation hint", check["hint"])
+	}
+}
+
+func TestDoctorTUIKeybindingsErrorsOnMalformedSection(t *testing.T) {
+	previousCfg := cfg
+	cfg = &config.Config{BaseURL: "https://app.hey.com", AccountID: "all", TUI: config.TUIConfig{Keybindings: map[string][]string{"bad": {"x"}}}}
+	t.Cleanup(func() { cfg = previousCfg })
+
+	check := tuiKeybindingsCheck(t, doctorChecks(t))
+	if check["status"] != "error" {
+		t.Errorf("status = %q, want error: %v", check["status"], check)
+	}
+	assertContains(t, check["message"], "unknown TUI action")
+	if check["hint"] != "hey config keys validate" {
+		t.Errorf("hint = %q, want the validation hint", check["hint"])
+	}
+}
+
+func TestDoctorTUIKeybindingsErrorDeferredFromMalformedJSON(t *testing.T) {
+	previousCfg := cfg
+	t.Cleanup(func() { cfg = previousCfg })
+
+	// A malformed tui section loads into the config without breaking it; only the
+	// deferred parse error reports it, and doctor still runs every other check.
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("HEY_BASE_URL", "")
+	dir := filepath.Join(tmp, "hey-cli")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"tui":{"keybindings":123}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg = loaded
+	check := tuiKeybindingsCheck(t, doctorChecks(t))
+	if check["status"] != "error" {
+		t.Errorf("status = %q, want error: %v", check["status"], check)
+	}
+	assertContains(t, check["message"], "invalid TUI configuration")
+	// Doctor keeps running: other checks are still present.
+	if len(doctorChecks(t)) == 0 {
+		t.Error("doctor produced no checks despite the malformed TUI section")
 	}
 }

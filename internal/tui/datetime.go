@@ -13,6 +13,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // A moment on a form is three questions that only make sense together — which day, what
@@ -227,13 +229,13 @@ func (p *dateTimePicker) capturesKeys() bool {
 	return p.zoneOpen
 }
 
-func (p *dateTimePicker) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+func (p *dateTimePicker) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) tea.Cmd {
 	if p.zoneOpen {
-		return p.handleZoneKey(msg)
+		return p.handleZoneKey(keys, msg)
 	}
 	switch p.focus {
 	case dateTimeFieldDate:
-		if days, stepped := dateStep(msg); stepped {
+		if days, stepped := dateStep(keys, msg); stepped {
 			p.shiftDate(days)
 			return nil
 		}
@@ -249,7 +251,7 @@ func (p *dateTimePicker) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		// "zag" at the zone and land on Europe/Zagreb without first pressing anything.
 		opened := p.openZoneList()
 		if msg.Key().Text != "" {
-			return tea.Batch(opened, p.handleZoneKey(msg))
+			return tea.Batch(opened, p.handleZoneKey(keys, msg))
 		}
 		return opened
 	}
@@ -258,20 +260,15 @@ func (p *dateTimePicker) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // dateStep is the day-at-a-time keys. Both pairs are here because neither means anything
 // else on a date field: the arrows are unbound in a single-line text input, and a + or a -
 // cannot appear in YYYY-MM-DD, so typing one is only ever a step.
-func dateStep(msg tea.KeyPressMsg) (days int, stepped bool) {
-	switch msg.Key().Code {
-	case tea.KeyUp:
+func dateStep(keys tuikeymap.Map, msg tea.KeyPressMsg) (days int, stepped bool) {
+	switch keys.Action(tuikeymap.ContextCalendarDateField, msg.String()) {
+	case tuikeymap.ActionCalendarDateNext:
 		return 1, true
-	case tea.KeyDown:
+	case tuikeymap.ActionCalendarDatePrevious:
 		return -1, true
+	default:
+		return 0, false
 	}
-	switch msg.String() {
-	case "+", "=":
-		return 1, true
-	case "-":
-		return -1, true
-	}
-	return 0, false
 }
 
 // shiftDate moves the date by whole days, and leaves a date it cannot read alone: stepping
@@ -300,18 +297,19 @@ func (p *dateTimePicker) closeZoneList() {
 	p.zoneCursor = 0
 }
 
-func (p *dateTimePicker) handleZoneKey(msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+func (p *dateTimePicker) handleZoneKey(keys tuikeymap.Map, msg tea.KeyPressMsg) tea.Cmd {
+	if msg.Key().Code == tea.KeyEscape {
 		p.closeZoneList()
 		return p.focusCurrent()
-	case tea.KeyEnter:
+	}
+	switch keys.Action(tuikeymap.ContextCalendarZonePicker, msg.String()) {
+	case tuikeymap.ActionCalendarZoneSelect:
 		p.pickHighlightedZone()
 		return p.focusCurrent()
-	case tea.KeyUp:
+	case tuikeymap.ActionCalendarZonePrevious:
 		p.moveZoneCursor(-1)
 		return nil
-	case tea.KeyDown:
+	case tuikeymap.ActionCalendarZoneNext:
 		p.moveZoneCursor(1)
 		return nil
 	}
@@ -359,13 +357,19 @@ func normalizeZoneQuery(s string) string {
 	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), "_", " ")
 }
 
-func (p *dateTimePicker) helpBindings() []helpBinding {
+func (p *dateTimePicker) helpBindings(keys tuikeymap.Map) []helpBinding {
 	if p.zoneOpen {
-		return []helpBinding{{"type", "filter"}, {"↑↓", "select"}, {"enter", "choose"}, {"esc", "close"}}
+		bindings := []helpBinding{{"type", "filter"}}
+		bindings = append(bindings, resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarZonePrevious,
+			tuikeymap.ActionCalendarZoneNext,
+			tuikeymap.ActionCalendarZoneSelect,
+		)...)
+		return append(bindings, helpBinding{"esc", "close"})
 	}
 	switch p.focus {
 	case dateTimeFieldDate:
-		return []helpBinding{{"↑↓", "day"}}
+		return resolvedHelpBindings(keys, tuikeymap.ActionCalendarDateNext, tuikeymap.ActionCalendarDatePrevious)
 	case dateTimeFieldZone:
 		return []helpBinding{{"any key", "choose zone"}}
 	}

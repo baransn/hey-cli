@@ -7,6 +7,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // section identifies the top-level navigation area.
@@ -36,23 +37,25 @@ type navItem struct {
 
 // --- Row 1: sections (static) ---
 
-var sectionItems = []navItem{
-	{"M", "Mail"},
-	{"O", "Contacts"},
-	{"C", "Calendar"},
-	{"J", "Journal"},
+func sectionNavItems(keys tuikeymap.Map) []navItem {
+	return []navItem{
+		{keys.Primary(tuikeymap.ActionSectionMail), "Mail"},
+		{keys.Primary(tuikeymap.ActionSectionContacts), "Contacts"},
+		{keys.Primary(tuikeymap.ActionSectionCalendar), "Calendar"},
+		{keys.Primary(tuikeymap.ActionSectionJournal), "Journal"},
+	}
 }
 
-// sectionForShortcut returns the section for a Shift+letter shortcut, or -1.
-func sectionForShortcut(key string) section {
-	switch key {
-	case "M":
+// sectionForAction returns the section for a section-jump action, or -1.
+func sectionForAction(action string) section {
+	switch action {
+	case tuikeymap.ActionSectionMail:
 		return sectionMail
-	case "O":
+	case tuikeymap.ActionSectionContacts:
 		return sectionContacts
-	case "C":
+	case tuikeymap.ActionSectionCalendar:
 		return sectionCalendar
-	case "J":
+	case tuikeymap.ActionSectionJournal:
 		return sectionJournal
 	}
 	return -1
@@ -106,13 +109,25 @@ func orderBoxes(boxes []mail.Source) []mail.Source {
 }
 
 // boxNavItems builds nav items for the box row, attaching shortcuts to known boxes.
-func boxNavItems(boxes []mail.Source) []navItem {
+func boxNavItems(boxes []mail.Source, configured ...tuikeymap.Map) []navItem {
+	keys := tuikeymap.Defaults()
+	if len(configured) > 0 && !configured[0].Empty() {
+		keys = configured[0]
+	}
+	actions := map[string]string{
+		"Imbox":       tuikeymap.ActionMailBoxImbox,
+		"The Feed":    tuikeymap.ActionMailBoxFeed,
+		"Paper Trail": tuikeymap.ActionMailBoxPaperTrail,
+		"Reply Later": tuikeymap.ActionMailBoxReplyLater,
+		"Set Aside":   tuikeymap.ActionMailBoxSetAside,
+		"Bubble up":   tuikeymap.ActionMailBoxBubbleUp,
+	}
 	items := make([]navItem, len(boxes))
 	for i, b := range boxes {
 		shortcut := ""
-		for _, spec := range knownBoxes {
-			if !isOrganizedMailSource(b.Kind) && strings.EqualFold(b.Name, spec.name) {
-				shortcut = spec.key
+		for name, action := range actions {
+			if !isOrganizedMailSource(b.Kind) && strings.EqualFold(b.Name, name) {
+				shortcut = keys.Primary(action)
 				break
 			}
 		}
@@ -125,15 +140,22 @@ func boxNavItems(boxes []mail.Source) []navItem {
 	return items
 }
 
-// boxForShortcut returns the index of the box matching a Shift+letter shortcut, or -1.
-func boxForShortcut(key string, boxes []mail.Source) int {
-	for _, spec := range knownBoxes {
-		if spec.key == key {
-			for i, b := range boxes {
-				if !isOrganizedMailSource(b.Kind) && strings.EqualFold(b.Name, spec.name) {
-					return i
-				}
-			}
+// boxForAction returns the index of the box matching a box-navigation action, or -1.
+func boxForAction(action string, boxes []mail.Source) int {
+	boxKind := map[string]string{
+		tuikeymap.ActionMailBoxImbox:      "Imbox",
+		tuikeymap.ActionMailBoxFeed:       "The Feed",
+		tuikeymap.ActionMailBoxPaperTrail: "Paper Trail",
+		tuikeymap.ActionMailBoxReplyLater: "Reply Later",
+		tuikeymap.ActionMailBoxSetAside:   "Set Aside",
+		tuikeymap.ActionMailBoxBubbleUp:   "Bubble up",
+	}[action]
+	if boxKind == "" {
+		return -1
+	}
+	for i, box := range boxes {
+		if !isOrganizedMailSource(box.Kind) && strings.EqualFold(box.Name, boxKind) {
+			return i
 		}
 	}
 	return -1
@@ -363,7 +385,7 @@ func renderHeader(m *model) string {
 	// Row 1: section rule + items
 	b.WriteString(renderTopRule(m.width, m.mailAccount.label))
 	b.WriteString("\n")
-	b.WriteString(renderNavRow(sectionItems, int(m.section), m.focus == rowSection, m.width, true))
+	b.WriteString(renderNavRow(sectionNavItems(m.vc.keys), int(m.section), m.focus == rowSection, m.width, true))
 	b.WriteString("\n")
 
 	// Row 2: sub-nav rule + items (delegated to active section view)

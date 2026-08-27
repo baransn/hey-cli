@@ -252,7 +252,26 @@ linked account before it opens. An integration that owns a dedicated TUI window 
 same `--instance <name>` on both commands, keeping its remote requests separate from
 manually launched TUIs.
 
-Navigate between Mail, Contacts, Calendar, and Journal. The context-sensitive shortcut bar is visible by default; press `?` to hide or restore it, and the choice is remembered across restarts. Mail navigation includes HEY boxes plus separate Labels and Collections tabs; Shift+L opens Labels directly and Shift+K opens Collections. Previously Seen has its own tab after the boxes — `9`, the web app's shortcut — showing the Imbox's already-read threads newest-seen first, with the usual thread actions available; Escape returns to the box you were in. Every list keeps going: scroll towards the bottom of a box, label, or collection and the next threads are read in behind you, so there are no pages to step through. The mail actions use HEY's web shortcuts in either letter case (except `l`, whose uppercase belongs to Labels): `/` or `s` searches, `r` replies, `f` forwards, `v` moves, `b` manages labels, `n` adds or removes the selected thread from collections, `e` marks seen, `u` marks unseen, `i` moves to the Imbox, `l` moves to Reply Later, `a` moves to Set Aside, `d` moves to The Feed, `p` moves to Paper Trail, and `t` trashes. Press `!` to mark as spam, `-` to ignore, and `+` to stop ignoring. Select threads with Space and press Ctrl+B to preview every bulk-reply recipient before writing and sending one reply to all selected threads. A delayed bulk reply can be recalled with Ctrl+U while HEY's undo window remains open. Search results retain the matching-message summary and keep going as you scroll, like every other list. While writing a new message, reply, or forward, press Ctrl+T to open the searchable Snippets picker. HEY never chooses a default: Enter inserts the selected snippet at the body cursor, Escape returns without changing the draft, and the picker can be reopened to insert another snippet.
+Navigate between Mail, Contacts, Calendar, and Journal. The context-sensitive shortcut
+bar is visible by default; press `?` to hide or restore it, and the choice is remembered.
+Mail navigation includes HEY boxes, Previously Seen (`9`), and separate Labels and
+Collections choices (`7` and `K` by default). Every list keeps going: scroll towards the
+bottom of a box, label, collection, Contacts, Screener, or server-search result and the
+next rows are read in behind you.
+
+Mail, Contacts, and Screener share `j`/`k`, arrows, page and half-page movement, and
+`g`/`G`. Mail rows show one-based indices on terminals at least 48 columns wide; `;` jumps
+to an index, fetching a bounded number of pages when necessary. Use `l` for a metadata-only
+local limit over loaded rows, while `/` starts a distinct server search. Enter opens a
+thread; `r` replies, `f` forwards, `m` moves, `y` manages labels, `Y` manages collections,
+`u` marks unseen, `i` moves to the Imbox, `t` trashes, `s` marks spam, `-` ignores, and `+`
+stops ignoring. Select threads with Space and press `b` (or Ctrl+B) to preview every
+bulk-reply recipient before writing and sending one reply to all selected threads. A
+delayed bulk reply can be recalled with `U` while HEY's undo window remains open. Search
+results retain the matching-message summary and grow like every other list. While writing
+a new message, reply, or forward, press Ctrl+T to open the searchable Snippets picker.
+HEY never chooses a default: Enter inserts the selected snippet at the body cursor, Escape
+returns without changing the draft, and the picker can be reopened to insert another.
 
 The mail list follows the server. HEY tells the TUI when a box changed over the same
 Action Cable connection `hey watch` uses, and the box on screen is read again a moment
@@ -300,6 +319,34 @@ Press Shift+O to open Contacts. Use Enter to view a contact, `a` to add, `e` to 
 Press Shift+C to open Calendar, then `c` to manage time track categories. Create a category with `n`, rename the selected category with Enter or `r`, and press `x` twice to delete it. Time tracks in a deleted category become uncategorized.
 
 In Calendar, press `a` to create a habit. Habits visible in the current calendar range can be selected with `[` and `]`, edited with `e`, and deleted by pressing `x` twice. Habit forms use Tab to move between fields and Ctrl+S to save.
+
+Every application action outside text editing is configurable. Overrides use this schema
+in the global `~/.config/hey-cli/config.json` (never a repository's `.hey/config.json`):
+
+```json
+{
+  "tui": {
+    "keybindings": {
+      "mail.reader.mark_unseen": ["U"],
+      "mail.reader.half_page_up": ["u", "ctrl+u"],
+      "mail.list.reply_later": ["R"],
+      "mail.list.jump": [";"],
+      "mail.list.limit": ["l"]
+    }
+  }
+}
+```
+
+An override replaces all defaults for that action; an empty list unbinds an optional
+action. Reply Later is required. Contexts may reuse a key when they cannot be active
+together, while real conflicts are rejected. Escape and Ctrl+C remain hardwired, and
+Bubbles continues to own ordinary text editing. Use `hey config keys` to list resolved
+bindings, `defaults`, `set`, `unbind`, `reset`, and `validate`; `hey doctor` reports an
+invalid map.
+
+See [TUI keybindings](docs/tui-keybindings.md) for the complete schema, CLI examples,
+conflict rules, less-like reader defaults, Mutt-like list navigation, local-limit scope,
+and upgrade behavior.
 
 ## CLI Commands
 
@@ -782,6 +829,8 @@ the MCP wire protocol.
 hey doctor           # Check CLI health and diagnose issues
 hey config show      # Current settings and where each one came from
 hey config set base_url https://app.hey.com
+hey config keys      # Resolved TUI keybindings and their status
+hey config keys validate
 hey version --json   # Installed version, commit, build date and build source
 hey upgrade          # Upgrade to the latest release (see Upgrading)
 hey commands --json  # Every command, subcommand and flag, for an agent to read

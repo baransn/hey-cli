@@ -768,3 +768,163 @@ func TestSaveGlobalConfigSurvivesNullFile(t *testing.T) {
 		t.Fatalf("reload: %v, onboarded=%v", err, reloaded.Onboarded)
 	}
 }
+
+// --- TUI keybindings ---
+
+func writeGlobalConfig(t *testing.T, data string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), configDirName)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, configFile)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(dir))
+	return path
+}
+
+func TestTUIConfigLoadsFromGlobalFile(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	writeGlobalConfig(t, `{"base_url":"https://app.hey.com","tui":{"keybindings":{"mail.list.reply_later":["R"],"mail.reader.mark_unseen":["U"]}}}`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.TUI.Keybindings["mail.reader.mark_unseen"]; len(got) != 1 || got[0] != "U" {
+		t.Errorf("mark_unseen override = %v, want [U]", got)
+	}
+	if got := cfg.TUI.Keybindings["mail.list.reply_later"]; len(got) != 1 || got[0] != "R" {
+		t.Errorf("reply_later override = %v, want [R]", got)
+	}
+	if err := cfg.TUI.Error(); err != nil {
+		t.Fatalf("valid TUI section reported an error: %v", err)
+	}
+}
+
+func TestTUIIgnoresLocalConfig(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	writeGlobalConfig(t, `{"tui":{"keybindings":{"mail.reader.mark_unseen":["U"]}}}`)
+
+	workspace := t.TempDir()
+	localDir := filepath.Join(workspace, ".hey")
+	if err := os.MkdirAll(localDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, configFile), []byte(`{"tui":{"keybindings":{"mail.reader.mark_unseen":["X"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(workspace)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.TUI.Keybindings["mail.reader.mark_unseen"]; len(got) != 1 || got[0] != "U" {
+		t.Errorf("local TUI override leaked into the global-only config: %v", got)
+	}
+}
+
+func TestSaveTUIKeybindingsPreservesUnknownKeys(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	path := writeGlobalConfig(t, `{"base_url":"https://app.hey.com","future_setting":{"nested":true},"tui":{"keybindings":{"mail.reader.mark_unseen":["u"]}}}`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.SaveTUIKeybindings(map[string][]string{"mail.list.reply_later": {"R"}}); err != nil {
+		t.Fatalf("SaveTUIKeybindings: %v", err)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := saved["future_setting"]; !ok {
+		t.Errorf("rewrite deleted an unknown key: %s", raw)
+	}
+	if got := saved["base_url"]; got != "https://app.hey.com" {
+		t.Errorf("rewrite lost base_url: %s", raw)
+	}
+	tui, ok := saved["tui"].(map[string]any)
+	if !ok {
+		t.Fatalf("rewrite dropped the tui section: %s", raw)
+	}
+	overrides := tui["keybindings"].(map[string]any)
+	if _, present := overrides["mail.reader.mark_unseen"]; present {
+		t.Errorf("save kept an override the caller did not write: %s", raw)
+	}
+}
+
+func TestSaveTUIKeybindingsRoundTrips(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	writeGlobalConfig(t, `{}`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.SaveTUIKeybindings(map[string][]string{"mail.reader.mark_unseen": {"U"}}); err != nil {
+		t.Fatalf("SaveTUIKeybindings: %v", err)
+	}
+	if got := cfg.TUI.Keybindings["mail.reader.mark_unseen"]; len(got) != 1 || got[0] != "U" {
+		t.Errorf("in-memory override = %v, want [U]", got)
+	}
+
+	reloaded, err := Load()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if got := reloaded.TUI.Keybindings["mail.reader.mark_unseen"]; len(got) != 1 || got[0] != "U" {
+		t.Errorf("reloaded override = %v, want [U]", got)
+	}
+}
+
+func TestEmptyTUIKeybindingsRemoveTheSection(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	path := writeGlobalConfig(t, `{"tui":{"keybindings":{"mail.reader.mark_unseen":["u"]}}}`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.SaveTUIKeybindings(nil); err != nil {
+		t.Fatalf("SaveTUIKeybindings(nil): %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := saved["tui"]; present {
+		t.Errorf("empty overrides left a tui section behind: %s", raw)
+	}
+}
+
+// A malformed tui section must not stop ordinary commands from loading the
+// config; only the deferred TUIConfig.Error reports it.
+func TestMalformedTUIConfigIsolatedFromConfigValues(t *testing.T) {
+	t.Setenv("HEY_BASE_URL", "")
+	writeGlobalConfig(t, `{"base_url":"https://app.hey.com","tui":{"keybindings":123}}`)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load must tolerate a malformed tui section: %v", err)
+	}
+	if cfg.BaseURL != "https://app.hey.com" {
+		t.Errorf("base_url = %q, want the valid value to survive", cfg.BaseURL)
+	}
+	if err := cfg.TUI.Error(); err == nil {
+		t.Fatal("deferred TUI parse error was not reported")
+	}
+}

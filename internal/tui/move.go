@@ -10,6 +10,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type movePicker struct {
@@ -48,34 +49,29 @@ func (p *movePicker) selected() *mail.Source {
 }
 
 func (p *movePicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailMovePicker, msg.String()) {
+	case tuikeymap.ActionMailMovePickerChoose:
 		if destination := p.selected(); destination != nil {
 			return view.movePostingToBox(p.postingID, *destination), false
 		}
 		return nil, false
+	case tuikeymap.ActionMailMovePickerPrevious:
+		if p.cursor > 0 {
+			p.cursor--
+		}
+	case tuikeymap.ActionMailMovePickerNext:
+		if p.cursor < len(p.destinations)-1 {
+			p.cursor++
+		}
 	}
-	p.update(msg)
 	return nil, true
 }
 
 func (p *movePicker) draw(view *mailView) string {
 	return p.view(view.vc.styles, view.vc.width)
-}
-
-func (p *movePicker) update(msg tea.KeyPressMsg) {
-	switch msg.Key().Code {
-	case tea.KeyUp:
-		if p.cursor > 0 {
-			p.cursor--
-		}
-	case tea.KeyDown:
-		if p.cursor < len(p.destinations)-1 {
-			p.cursor++
-		}
-	}
 }
 
 func (p *movePicker) view(styles styles, width int) string {
@@ -100,10 +96,11 @@ func (p *movePicker) view(styles styles, width int) string {
 	return b.String()
 }
 
-func (p *movePicker) helpBindings() []helpBinding {
-	return []helpBinding{
-		{"↑↓", "select"},
-		{"enter", "move"},
-		{"esc", "cancel"},
-	}
+func (p *movePicker) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailMovePickerPrevious,
+		tuikeymap.ActionMailMovePickerNext,
+		tuikeymap.ActionMailMovePickerChoose,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }

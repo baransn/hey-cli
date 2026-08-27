@@ -15,6 +15,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	habitvalues "github.com/basecamp/hey-cli/internal/habit"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // openHabits opens the habits modal, which is where a habit is created, edited and
@@ -92,17 +93,17 @@ func TestHabitFormPickersStepThroughHEYsOwnValues(t *testing.T) {
 
 	// The icon picker walks HEY's list and comes round the other side.
 	form.focus = habitFieldIcon
-	form.choose(keyPress("left"))
+	form.choose(tuikeymap.ActionCalendarHabitFormPreviousChoice)
 	if _, icon, _, _ := form.values(); icon != habitvalues.Icons[len(habitvalues.Icons)-1].Name {
 		t.Errorf("stepping back from the first icon = %q", icon)
 	}
-	form.choose(keyPress("right"))
+	form.choose(tuikeymap.ActionCalendarHabitFormNextChoice)
 	if _, icon, _, _ := form.values(); icon != habitvalues.DefaultIcon {
 		t.Errorf("stepping forward again = %q", icon)
 	}
 
 	form.focus = habitFieldColor
-	form.choose(keyPress("right"))
+	form.choose(tuikeymap.ActionCalendarHabitFormNextChoice)
 	if _, _, color, _ := form.values(); color != habitvalues.Colors[1] {
 		t.Errorf("next color = %q, want %q", color, habitvalues.Colors[1])
 	}
@@ -110,8 +111,8 @@ func TestHabitFormPickersStepThroughHEYsOwnValues(t *testing.T) {
 	// Days are toggled where they sit rather than stepped through, since a habit is on
 	// any set of the seven.
 	form.focus = habitFieldDays
-	form.choose(keyPress("right"))
-	form.choose(keyPress(" "))
+	form.choose(tuikeymap.ActionCalendarHabitFormNextChoice)
+	form.choose(tuikeymap.ActionCalendarHabitFormToggle)
 	if _, _, _, days := form.values(); len(days) != 6 || days[0] != 0 || days[1] != 2 {
 		t.Errorf("days after clearing Monday = %v", days)
 	}

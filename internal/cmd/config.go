@@ -28,6 +28,7 @@ func newConfigCommand() *configCommand {
 	configCommand.cmd.AddCommand(newConfigTrustLocalCommand())
 	configCommand.cmd.AddCommand(newConfigUntrustLocalCommand())
 	configCommand.cmd.AddCommand(newConfigTrustedLocalsCommand())
+	configCommand.cmd.AddCommand(newConfigKeysCommand())
 
 	return configCommand
 }

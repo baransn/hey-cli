@@ -58,10 +58,28 @@ func (l *journalList) moveUp() {
 }
 
 func (l *journalList) moveDown() {
-	if l.cursor < len(l.entries)-1 {
-		l.cursor++
-		l.ensureVisible()
+	l.moveBy(1)
+}
+
+func (l *journalList) moveBy(delta int) {
+	if len(l.entries) == 0 {
+		return
 	}
+	l.cursor = max(0, min(l.cursor+delta, len(l.entries)-1))
+	l.ensureVisible()
+}
+
+func (l *journalList) gotoTop() {
+	l.cursor = 0
+	l.ensureVisible()
+}
+
+func (l *journalList) gotoBottom() {
+	if len(l.entries) == 0 {
+		return
+	}
+	l.cursor = len(l.entries) - 1
+	l.ensureVisible()
 }
 
 func (l *journalList) visibleCount() int {

@@ -26,6 +26,7 @@ import (
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/mail"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 func testPNG(t *testing.T) []byte {
@@ -46,6 +47,7 @@ func testVC() *viewContext {
 		imageRenderer: textImageRenderer{},
 		width:         80,
 		height:        30,
+		keys:          tuikeymap.Defaults(),
 	}
 }
 
@@ -55,6 +57,15 @@ func mailWithPostings() *mailView {
 	v.boxIndex = 0
 	v.Update(currentPostingsLoaded(v, testPostings()))
 	return v
+}
+
+func (v *mailView) handleBoxShortcut(key string) tea.Cmd {
+	actions := map[string]string{
+		"1": tuikeymap.ActionMailBoxImbox,
+		"2": tuikeymap.ActionMailBoxFeed,
+		"9": tuikeymap.ActionMailPreviouslySeen,
+	}
+	return v.handleNavigationAction(actions[key])
 }
 
 func currentPostingsLoaded(v *mailView, postings []mail.Posting) postingsLoadedMsg {
@@ -530,18 +541,13 @@ func TestMailViewPostingKeysCallExpectedEndpoints(t *testing.T) {
 		effect postingActionEffect
 		notice string
 	}{
-		{"reply later", "l", "/postings/moves.json", 4, postingActionRemove, "Thread moved to Reply Later"},
+		{"reply later", "R", "/postings/moves.json", 4, postingActionRemove, "Thread moved to Reply Later"},
 		{"set aside", "a", "/postings/moves.json", 3, postingActionRemove, "Thread moved to Set Aside"},
-		{"set aside uppercase", "A", "/postings/moves.json", 3, postingActionRemove, "Thread moved to Set Aside"},
 		{"seen", "e", "/postings/seen.json", 0, postingActionSeen, "Thread marked as seen"},
-		{"seen uppercase", "E", "/postings/seen.json", 0, postingActionSeen, "Thread marked as seen"},
 		{"feed", "d", "/postings/moves.json", 2, postingActionRemove, "Thread moved to The Feed"},
-		{"feed uppercase", "D", "/postings/moves.json", 2, postingActionRemove, "Thread moved to The Feed"},
 		{"paper trail", "p", "/postings/moves.json", 5, postingActionRemove, "Thread moved to Paper Trail"},
-		{"paper trail uppercase", "P", "/postings/moves.json", 5, postingActionRemove, "Thread moved to Paper Trail"},
 		{"trash", "t", "/postings/trash.json", 0, postingActionRemove, "Thread moved to Trash"},
-		{"trash uppercase", "T", "/postings/trash.json", 0, postingActionRemove, "Thread moved to Trash"},
-		{"spam", "!", "/postings/spam.json", 0, postingActionRemove, "Thread marked as spam"},
+		{"spam", "s", "/postings/spam.json", 0, postingActionRemove, "Thread marked as spam"},
 		{"ignore", "-", "/postings/mutings.json", 0, postingActionIgnore, "Thread ignored"},
 	}
 
@@ -613,7 +619,6 @@ func TestMailViewUnseenKeysRestoreSeenAndBubbledUpThreads(t *testing.T) {
 		bubbledUp bool
 	}{
 		{"lowercase", "u", false},
-		{"uppercase", "U", false},
 		{"bubbled up", "u", true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -752,7 +757,7 @@ func TestMailViewIgnoreActionsSkipThreadsAlreadyInRequestedState(t *testing.T) {
 }
 
 func TestMailViewImboxKeysMoveToImbox(t *testing.T) {
-	for _, key := range []string{"i", "I"} {
+	for _, key := range []string{"i"} {
 		t.Run(key, func(t *testing.T) {
 			v, recorded := mailWithTestServer(t, http.StatusNoContent)
 			v.boxIndex = sourceIndex(v.boxes, 2, mail.KindBox)
@@ -794,7 +799,7 @@ func TestMailViewMovePickerMovesToSelectedBox(t *testing.T) {
 		{Kind: mail.KindBox, ID: 6, BoxKind: hey.BoxKindBubbleUp, Name: "Bubble Up"},
 	}
 
-	if cmd := v.HandleContentKey(keyPress("v")); cmd != nil {
+	if cmd := v.HandleContentKey(keyPress("m")); cmd != nil {
 		t.Fatal("opening the move picker should not start a request")
 	}
 	if !v.CapturingInput() || moveModal(v) == nil {
@@ -842,7 +847,7 @@ func TestMailViewMovePickerKeepsBoxWithCollidingLabelID(t *testing.T) {
 	}
 	v.boxIndex = 1
 
-	v.HandleContentKey(keyPress("v"))
+	v.HandleContentKey(keyPress("m"))
 	if moveModal(v) == nil || len(moveModal(v).destinations) != 1 {
 		t.Fatalf("move destinations = %+v", moveModal(v))
 	}
@@ -860,7 +865,7 @@ func TestMailViewMovePickerSelectsWithArrowKeys(t *testing.T) {
 		{Kind: mail.KindBox, ID: 3, BoxKind: hey.BoxKindSetAside, Name: "Set Aside"},
 	}
 
-	v.HandleContentKey(keyPress("v"))
+	v.HandleContentKey(keyPress("m"))
 	v.HandleContentKey(keyPress("down"))
 	msg := runCmd(v.HandleContentKey(keyPress("enter")))
 	if done, ok := msg.(postingActionDoneMsg); !ok || done.err != nil {
@@ -878,7 +883,7 @@ func TestMailViewMovePickerCancelsWithoutRequest(t *testing.T) {
 		{Kind: mail.KindBox, ID: 2, BoxKind: hey.BoxKindFeed, Name: "The Feed"},
 	}
 
-	v.HandleContentKey(keyPress("v"))
+	v.HandleContentKey(keyPress("m"))
 	if cmd := v.HandleContentKey(keyPress("esc")); cmd != nil {
 		t.Fatal("canceling the move picker should not return a command")
 	}
@@ -1183,7 +1188,7 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 	}
 	v.Update(runCmd(firstPostings))
 
-	retry := v.HandleContentKey(keyPress("b"))
+	retry := v.HandleContentKey(keyPress("g"))
 	if retry == nil || !v.requests.loading {
 		t.Fatal("b should retry failed folder discovery")
 	}
@@ -1226,7 +1231,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v, recorded := mailWithTestServer(t, http.StatusNoContent)
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("g"))
 		if folderModal(v) == nil || !v.CapturingInput() {
 			t.Fatal("folder picker should capture input")
 		}
@@ -1255,7 +1260,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("g"))
 		if view := v.View(); !strings.Contains(view, "[x] Receipts") || !strings.Contains(view, "Remove all labels") {
 			t.Errorf("folder picker view = %q", view)
 		}
@@ -1276,7 +1281,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.postingList.postings[0].Folders = []mail.Folder{{ID: 12, Name: "Receipts"}}
 
-		v.HandleContentKey(keyPress("b"))
+		v.HandleContentKey(keyPress("g"))
 		v.HandleContentKey(keyPress("down"))
 		v.HandleContentKey(keyPress("down"))
 		done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
@@ -1296,7 +1301,7 @@ func TestMailViewFolderPickerFilesAndUnfilesThread(t *testing.T) {
 func TestMailViewFolderPickerCreatesFolder(t *testing.T) {
 	v, recorded := mailWithTestServer(t, http.StatusNoContent)
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("g"))
 	if cmd := v.HandleContentKey(keyPress("enter")); cmd == nil || folderModal(v) == nil || !folderModal(v).creating {
 		t.Fatal("selecting create should focus the folder name input")
 	}
@@ -1328,7 +1333,7 @@ func TestMailViewFolderPickerScrollsAndSanitizesNames(t *testing.T) {
 		v.boxes = append(v.boxes, mail.Source{ID: id + 100, Kind: mail.KindFolder, Name: name})
 	}
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("g"))
 	for range 19 {
 		v.HandleContentKey(keyPress("down"))
 	}
@@ -1372,7 +1377,7 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 	v, _ := mailWithTestServer(t, http.StatusInternalServerError)
 	v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("g"))
 	done, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(folderActionDoneMsg)
 	if !ok || done.err == nil {
 		t.Fatalf("folder action returned %#v, want an error", done)
@@ -1391,7 +1396,7 @@ func TestMailViewFolderActionFailureKeepsThread(t *testing.T) {
 
 func TestMailViewFolderPickerRequiresNameAndCancels(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("g"))
 	v.HandleContentKey(keyPress("enter"))
 	if cmd := v.HandleContentKey(keyPress("enter")); cmd != nil {
 		t.Fatal("empty folder name should not submit")
@@ -1438,7 +1443,7 @@ func TestMailViewMoveWithinCurrentBoxSkipsRequest(t *testing.T) {
 		boxID   int64
 		display string
 	}{
-		{"reply later", "l", hey.BoxKindLater, 4, "Reply Later"},
+		{"reply later", "R", hey.BoxKindLater, 4, "Reply Later"},
 		{"set aside", "a", hey.BoxKindSetAside, 3, "Set Aside"},
 		{"feed", "d", hey.BoxKindFeed, 2, "The Feed"},
 		{"paper trail", "p", hey.BoxKindTrail, 5, "Paper Trail"},
@@ -2732,8 +2737,8 @@ func TestSearchMatchToPostingPreservesActionAndThreadIDs(t *testing.T) {
 
 // --- Help bindings ---
 
-func TestMailViewHaystackSearchAndMessageAliases(t *testing.T) {
-	for _, key := range []string{"/", "s", "S"} {
+func TestMailViewDefaultSearchAndMessageKeys(t *testing.T) {
+	for _, key := range []string{"/"} {
 		t.Run("search "+key, func(t *testing.T) {
 			v := mailWithPostings()
 			v.HandleContentKey(keyPress(key))
@@ -2747,8 +2752,8 @@ func TestMailViewHaystackSearchAndMessageAliases(t *testing.T) {
 		key  string
 		kind mailRequestKind
 	}{
-		{"r", mailRequestReply}, {"R", mailRequestReply},
-		{"f", mailRequestForward}, {"F", mailRequestForward},
+		{"r", mailRequestReply},
+		{"f", mailRequestForward},
 	} {
 		t.Run("message "+testCase.key, func(t *testing.T) {
 			v := mailWithPostings()
@@ -2759,15 +2764,15 @@ func TestMailViewHaystackSearchAndMessageAliases(t *testing.T) {
 	}
 }
 
-func TestMailViewHaystackPickerAliases(t *testing.T) {
-	for _, key := range []string{"v", "V"} {
+func TestMailViewDefaultPickerKeys(t *testing.T) {
+	for _, key := range []string{"m"} {
 		v := mailWithPostings()
 		v.HandleContentKey(keyPress(key))
 		if moveModal(v) == nil {
 			t.Errorf("%q did not open move picker", key)
 		}
 	}
-	for _, key := range []string{"b", "B"} {
+	for _, key := range []string{"g"} {
 		v := mailWithPostings()
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindFolder, Name: "Receipts"})
 		v.HandleContentKey(keyPress(key))
@@ -2775,7 +2780,7 @@ func TestMailViewHaystackPickerAliases(t *testing.T) {
 			t.Errorf("%q did not open labels picker", key)
 		}
 	}
-	for _, key := range []string{"n", "N"} {
+	for _, key := range []string{"n"} {
 		v := mailWithPostings()
 		v.boxes = append(v.boxes, mail.Source{ID: 12, Kind: mail.KindCollection, Name: "Kitchen remodel"})
 		v.postingList.postings[0].TopicID = 100
@@ -2786,28 +2791,16 @@ func TestMailViewHaystackPickerAliases(t *testing.T) {
 	}
 }
 
-func TestMailViewCoverPeekUsesX(t *testing.T) {
+func TestMailViewCoverPeekUsesV(t *testing.T) {
 	v := mailWithPostings()
 	v.postingList.setCover(coverTopo)
-	v.HandleContentKey(keyPress("x"))
+	v.HandleContentKey(keyPress("v"))
 	if !v.postingList.coverPeeked {
-		t.Fatal("x did not lift the cover")
+		t.Fatal("v did not lift the cover")
 	}
-	v.HandleContentKey(keyPress("x"))
+	v.HandleContentKey(keyPress("v"))
 	if v.postingList.coverPeeked {
-		t.Fatal("x did not replace the cover")
-	}
-}
-
-func TestMailViewRemovedPostingAliasesStayUnused(t *testing.T) {
-	for _, key := range []string{"m", "g"} {
-		v := mailWithPostings()
-		if cmd := v.HandleContentKey(keyPress(key)); cmd != nil {
-			t.Errorf("removed alias %q returned a command", key)
-		}
-		if v.modal != nil {
-			t.Errorf("removed alias %q opened %T", key, v.modal)
-		}
+		t.Fatal("v did not replace the cover")
 	}
 }
 
@@ -2822,7 +2815,7 @@ func TestMailViewHelpBindings(t *testing.T) {
 	for _, b := range bindings {
 		keys[b.key] = true
 	}
-	for _, expected := range []string{"/", "r", "f", "v", "b", "n", "e", "u", "i", "l", "a", "t", "!", "-"} {
+	for _, expected := range []string{"/", "r", "f", "m", "g", "e", "R", "a", "t", "s", "-"} {
 		if !keys[expected] {
 			t.Errorf("missing help binding for key %q", expected)
 		}
@@ -2866,20 +2859,20 @@ func TestMailViewHelpBindingsStopIgnoringForIgnoredThread(t *testing.T) {
 
 func TestMailViewHelpBindingsInMovePicker(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("v"))
+	v.HandleContentKey(keyPress("m"))
 
 	bindings := v.HelpBindings()
-	if len(bindings) != 3 || bindings[0].key != "↑↓" || bindings[1].key != "enter" || bindings[2].key != "esc" {
+	if len(bindings) != 4 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "enter" || bindings[3].key != "esc" {
 		t.Errorf("move picker help = %v", bindings)
 	}
 }
 
 func TestMailViewHelpBindingsInFolderPicker(t *testing.T) {
 	v := mailWithPostings()
-	v.HandleContentKey(keyPress("b"))
+	v.HandleContentKey(keyPress("g"))
 
 	bindings := v.HelpBindings()
-	if len(bindings) != 3 || bindings[0].key != "↑↓" || bindings[1].key != "enter" || bindings[2].key != "esc" {
+	if len(bindings) != 4 || bindings[0].key != "up/k" || bindings[1].key != "down/j" || bindings[2].key != "enter" || bindings[3].key != "esc" {
 		t.Errorf("folder picker help = %v", bindings)
 	}
 }
@@ -2920,7 +2913,7 @@ func TestMailViewBoxShortcut(t *testing.T) {
 	v := mailWithPostings()
 	v.inThread = true
 	v.notice = "previous action"
-	cmd := v.handleBoxShortcut("2") // The Feed
+	cmd := v.handleNavigationAction(tuikeymap.ActionMailBoxFeed) // The Feed
 	if cmd == nil {
 		t.Fatal("box shortcut 'F' should return a command")
 	}
@@ -2940,7 +2933,7 @@ func TestMailViewBoxShortcut(t *testing.T) {
 
 func TestMailViewBoxShortcutNoOp(t *testing.T) {
 	v := mailWithPostings()
-	cmd := v.handleBoxShortcut("1") // Imbox — already selected
+	cmd := v.handleNavigationAction(tuikeymap.ActionMailBoxImbox) // Imbox — already selected
 	if cmd != nil {
 		t.Error("shortcut for current box should be no-op")
 	}
@@ -3026,10 +3019,12 @@ func TestMailViewLabelsTabAndPicker(t *testing.T) {
 		t.Error("left from Previously Seen should return to the last box tab")
 	}
 
-	// Shift+L opens the Labels picker, the way Shift+K opens Collections.
-	// Reply Later keeps lowercase l.
-	if cmd := v.handleBoxShortcut("L"); cmd == nil || labelsModal(v) == nil {
-		t.Error("Shift+L should open the Labels picker")
+	// Shift+L opens the picker from anywhere in the mail section.
+	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd == nil || labelsModal(v) == nil {
+		t.Error("the L shortcut should open the Labels picker")
+	}
+	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd != nil {
+		t.Error("the L shortcut should be inert while the picker is open")
 	}
 	items, _, _, _ = v.SubnavItems()
 	labelsTab := items[len(items)-1]
@@ -3217,50 +3212,6 @@ func TestThreadJKeepsLineScrollingForOneMessage(t *testing.T) {
 	v.HandleContentKey(keyPress("k"))
 	if got := v.topicViewport.YOffset(); got != 0 {
 		t.Errorf("k should scroll one line back in a one-message thread: offset %d", got)
-	}
-}
-
-func TestThreadJKJumpsBetweenMessages(t *testing.T) {
-	v := newMailView(testVC())
-	v.vc.width = 80
-	v.vc.height = 10
-	v.topicViewport.SetWidth(80)
-	v.topicViewport.SetHeight(10)
-	v.inThread = true
-	v.entries = []mail.Entry{
-		{ID: 1, Creator: mail.Contact{Name: "Maria Gonzalez"}, Body: htmlutil.ToMarkdown(strings.Repeat("<p>First message paragraph.</p>", 8))},
-		{ID: 2, Creator: mail.Contact{Name: "Sam Rivera"}, Body: htmlutil.ToMarkdown(strings.Repeat("<p>Second message paragraph.</p>", 8))},
-		{ID: 3, Creator: mail.Contact{Name: "Ana Ortiz"}, Body: htmlutil.ToMarkdown(strings.Repeat("<p>Third message paragraph.</p>", 8))},
-	}
-	v.rebuildTopicContent()
-
-	if len(v.entryOffsets) != 3 || v.entryOffsets[0] != 0 {
-		t.Fatalf("entry offsets = %v", v.entryOffsets)
-	}
-	if v.entryOffsets[1] <= v.entryOffsets[0] || v.entryOffsets[2] <= v.entryOffsets[1] {
-		t.Fatalf("entry offsets should grow: %v", v.entryOffsets)
-	}
-
-	v.HandleContentKey(keyPress("j"))
-	if got := v.topicViewport.YOffset(); got != v.entryOffsets[1] {
-		t.Errorf("j should jump to the second message: offset %d, want %d", got, v.entryOffsets[1])
-	}
-	v.HandleContentKey(keyPress("j"))
-	if got := v.topicViewport.YOffset(); got != v.entryOffsets[2] {
-		t.Errorf("j should jump to the third message: offset %d, want %d", got, v.entryOffsets[2])
-	}
-	v.HandleContentKey(keyPress("j"))
-	if got := v.topicViewport.YOffset(); got != v.entryOffsets[2] {
-		t.Errorf("j at the final message should stay on its header: offset %d, want %d", got, v.entryOffsets[2])
-	}
-	v.HandleContentKey(keyPress("k"))
-	if got := v.topicViewport.YOffset(); got != v.entryOffsets[1] {
-		t.Errorf("k should jump back to the second message: offset %d, want %d", got, v.entryOffsets[1])
-	}
-	v.HandleContentKey(keyPress("k"))
-	v.HandleContentKey(keyPress("k"))
-	if got := v.topicViewport.YOffset(); got != 0 {
-		t.Errorf("k at the first message should go to the top: offset %d", got)
 	}
 }
 
@@ -3596,10 +3547,10 @@ func TestMailViewMovePickerOnTheSeenScreenLeavesTheImboxOut(t *testing.T) {
 	loaded, _ := runCmd(v.handleBoxShortcut("9")).(seenLoadedMsg)
 	v.Update(loaded)
 
-	v.HandleContentKey(keyPress("v"))
+	v.HandleContentKey(keyPress("m"))
 	picker := modalOf[*movePicker](v)
 	if picker == nil {
-		t.Fatal("v on the seen screen should open the move picker")
+		t.Fatal("m on the seen screen should open the move picker")
 	}
 	for _, destination := range picker.destinations {
 		if destination.BoxKind == hey.BoxKindImbox {
@@ -3616,26 +3567,13 @@ func TestMailViewHelpBindingsNamePreviouslySeen(t *testing.T) {
 
 	v.seenActive = true
 	bindings := v.HelpBindings()
-	for _, key := range []string{"enter", "space", "ctrl+b", "a", "l", "u", "t", "v", "b", "n"} {
+	for _, key := range []string{"enter", "space", "b/ctrl+b", "a", "R", "u", "t", "m", "g", "n"} {
 		if !hasHelpBinding(bindings, key) {
 			t.Errorf("seen screen help misses %q: %+v", key, bindings)
 		}
 	}
 	if hasHelpBinding(bindings, "9") {
 		t.Error("the seen screen help should not name 9")
-	}
-}
-
-func TestMailViewRefusesAPostingWithoutAThread(t *testing.T) {
-	v := mailWithPostings()
-	v.postingList.postings[0].TopicID = 0
-
-	failed, ok := runCmd(v.HandleContentKey(keyPress("enter"))).(errMsg)
-	if !ok || failed.err == nil {
-		t.Fatalf("opening a topicless posting returned %#v, want errMsg", failed)
-	}
-	if v.bundleActive || v.inThread {
-		t.Error("a topicless posting should open nothing")
 	}
 }
 

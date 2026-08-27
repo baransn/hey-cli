@@ -97,7 +97,7 @@ func TestComposeOpensAndCancels(t *testing.T) {
 	if !strings.Contains(v.View(), "New message") {
 		t.Errorf("view should render the form, got %q", v.View())
 	}
-	if b := v.HelpBindings(); len(b) == 0 || b[0].key != "tab" {
+	if b := v.HelpBindings(); len(b) == 0 || b[0].key != "tab/enter" {
 		t.Errorf("help should describe the form, got %v", b)
 	}
 	v.HandleContentKey(keyPress("esc"))
@@ -431,7 +431,7 @@ func TestForwardCompletionIsSaidFromInsideAThread(t *testing.T) {
 }
 
 func TestForwardKeysInThreadLoadContext(t *testing.T) {
-	for _, key := range []string{"f", "F"} {
+	for _, key := range []string{"f"} {
 		v := mailWithPostings()
 		v.inThread = true
 		v.topicID = 123
@@ -443,7 +443,7 @@ func TestForwardKeysInThreadLoadContext(t *testing.T) {
 }
 
 func TestReplyKeysInThreadLoadContext(t *testing.T) {
-	for _, key := range []string{"r", "R"} {
+	for _, key := range []string{"r"} {
 		v := mailWithPostings()
 		v.inThread = true
 		v.topicID = 123

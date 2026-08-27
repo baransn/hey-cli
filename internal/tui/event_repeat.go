@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/textinput"
-	tea "charm.land/bubbletea/v2"
-
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 )
 
@@ -95,12 +93,12 @@ func (r *eventRepeat) valueInput() *textinput.Model {
 	return &r.count
 }
 
-func (r *eventRepeat) stepFrequency(msg tea.KeyPressMsg) {
-	r.choice = wrapIndex(r.choice, len(r.choices()), msg)
+func (r *eventRepeat) stepFrequency(delta int) {
+	r.choice = wrapIndex(r.choice, len(r.choices()), delta)
 }
 
-func (r *eventRepeat) stepUntil(msg tea.KeyPressMsg) {
-	r.until = wrapIndex(r.until, len(eventRepeatUntils), msg)
+func (r *eventRepeat) stepUntil(delta int) {
+	r.until = wrapIndex(r.until, len(eventRepeatUntils), delta)
 }
 
 func (r *eventRepeat) blur() {

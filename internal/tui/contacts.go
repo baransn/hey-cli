@@ -14,6 +14,7 @@ import (
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // Contact is someone in the reader's address book. An alias is a contact in its own
@@ -275,27 +276,48 @@ func (v *contactsView) View() string {
 
 func (v *contactsView) HelpBindings() []helpBinding {
 	if v.contactForm != nil {
-		return v.contactForm.helpBindings()
+		return v.contactForm.helpBindings(v.vc.keys)
 	}
 	if v.noteForm != nil {
-		return v.noteForm.helpBindings()
+		return v.noteForm.helpBindings(v.vc.keys)
 	}
 	if v.inDetail {
-		bindings := []helpBinding{{"e", "edit"}, {"n", "edit note"}, {"h", "hide"}}
+		actions := []string{
+			tuikeymap.ActionContactsDetailEdit,
+			tuikeymap.ActionContactsDetailNote,
+			tuikeymap.ActionContactsDetailHide,
+			tuikeymap.ActionContactsDetailPageDown,
+			tuikeymap.ActionContactsDetailPageUp,
+			tuikeymap.ActionContactsDetailHalfPageDown,
+			tuikeymap.ActionContactsDetailHalfPageUp,
+			tuikeymap.ActionContactsDetailGotoTop,
+			tuikeymap.ActionContactsDetailGotoBottom,
+			tuikeymap.ActionContactsDetailLeft,
+			tuikeymap.ActionContactsDetailRight,
+		}
 		if v.note != "" {
-			label := "delete note"
-			if v.confirmNoteDelete {
-				label = "confirm delete"
-			}
-			bindings = append(bindings, helpBinding{"x", label})
+			actions = append(actions, tuikeymap.ActionContactsDetailDeleteNote)
+		}
+		bindings := resolvedHelpBindings(v.vc.keys, actions...)
+		if v.confirmNoteDelete && len(bindings) > 0 {
+			bindings[len(bindings)-1].desc = "confirm delete"
 		}
 		return bindings
 	}
-	bindings := []helpBinding{{"a", "add"}, {"r", "refresh"}}
-	if v.lastHiddenID != 0 {
-		bindings = append(bindings, helpBinding{"u", "show again"})
+	actions := []string{
+		tuikeymap.ActionContactsListPageDown,
+		tuikeymap.ActionContactsListPageUp,
+		tuikeymap.ActionContactsListHalfPageDown,
+		tuikeymap.ActionContactsListHalfPageUp,
+		tuikeymap.ActionContactsListGotoTop,
+		tuikeymap.ActionContactsListGotoLoadedBottom,
+		tuikeymap.ActionContactsListAdd,
+		tuikeymap.ActionContactsListReload,
 	}
-	return bindings
+	if v.lastHiddenID != 0 {
+		actions = append(actions, tuikeymap.ActionContactsListReveal)
+	}
+	return modifiersLast(resolvedHelpBindings(v.vc.keys, actions...))
 }
 
 func (v *contactsView) SubnavItems() ([]navItem, int, string, bool) {
@@ -309,7 +331,8 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.requests.loading {
 		return nil
 	}
-	if msg.String() != "x" {
+	detailAction := v.vc.keys.Action(tuikeymap.ContextContactsDetail, msg.String())
+	if detailAction != tuikeymap.ActionContactsDetailDeleteNote {
 		v.confirmNoteDelete = false
 	}
 	v.notice = ""
@@ -318,7 +341,7 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.contactForm = nil
 			return nil
 		}
-		cmd, submit := v.contactForm.handleKey(msg)
+		cmd, submit := v.contactForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveContact()
 		}
@@ -329,61 +352,91 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.noteForm = nil
 			return nil
 		}
-		cmd, submit := v.noteForm.handleKey(msg)
+		cmd, submit := v.noteForm.handleKey(v.vc.keys, msg)
 		if submit {
 			return v.saveNote()
 		}
 		return cmd
 	}
 	if v.inDetail {
-		switch msg.String() {
-		case "e":
+		switch detailAction {
+		case tuikeymap.ActionContactsDetailEdit:
 			return v.startEditContact()
-		case "n":
+		case tuikeymap.ActionContactsDetailNote:
 			return v.startNote()
-		case "h":
+		case tuikeymap.ActionContactsDetailHide:
 			return v.hideContact()
-		case "x":
+		case tuikeymap.ActionContactsDetailDeleteNote:
 			if v.note != "" {
 				if !v.confirmNoteDelete {
 					v.confirmNoteDelete = true
-					v.notice = "Press x again to permanently delete this note"
+					v.notice = "Press " + v.vc.keys.Primary(tuikeymap.ActionContactsDetailDeleteNote) + " again to permanently delete this note"
 					return nil
 				}
 				v.confirmNoteDelete = false
 				return v.deleteNote()
 			}
+		case tuikeymap.ActionContactsDetailLineDown:
+			v.detailView.ScrollDown(1)
+		case tuikeymap.ActionContactsDetailLineUp:
+			v.detailView.ScrollUp(1)
+		case tuikeymap.ActionContactsDetailPageDown:
+			v.detailView.PageDown()
+		case tuikeymap.ActionContactsDetailPageUp:
+			v.detailView.PageUp()
+		case tuikeymap.ActionContactsDetailHalfPageDown:
+			v.detailView.HalfPageDown()
+		case tuikeymap.ActionContactsDetailHalfPageUp:
+			v.detailView.HalfPageUp()
+		case tuikeymap.ActionContactsDetailGotoTop:
+			v.detailView.GotoTop()
+		case tuikeymap.ActionContactsDetailGotoBottom:
+			v.detailView.GotoBottom()
+		case tuikeymap.ActionContactsDetailLeft:
+			v.detailView.ScrollLeft(1)
+		case tuikeymap.ActionContactsDetailRight:
+			v.detailView.ScrollRight(1)
 		}
-		var cmd tea.Cmd
-		v.detailView, cmd = v.detailView.Update(msg)
-		return cmd
+		return nil
 	}
 
-	switch msg.Key().Code {
-	case tea.KeyUp:
-		v.list.moveUp()
-	case tea.KeyDown:
+	action := v.vc.keys.Action(tuikeymap.ContextContactsList, msg.String())
+	page := v.list.visibleCount()
+	switch action {
+	case tuikeymap.ActionContactsListNext:
 		v.list.moveDown()
 		return v.loadMoreContacts()
-	case tea.KeyEnter:
+	case tuikeymap.ActionContactsListPrevious:
+		v.list.moveUp()
+	case tuikeymap.ActionContactsListPageDown:
+		v.list.moveBy(page)
+		return v.loadMoreContacts()
+	case tuikeymap.ActionContactsListPageUp:
+		v.list.moveBy(-page)
+	case tuikeymap.ActionContactsListHalfPageDown:
+		v.list.moveBy(max(page/2, 1))
+		return v.loadMoreContacts()
+	case tuikeymap.ActionContactsListHalfPageUp:
+		v.list.moveBy(-max(page/2, 1))
+	case tuikeymap.ActionContactsListGotoTop:
+		v.list.gotoTop()
+	case tuikeymap.ActionContactsListGotoLoadedBottom:
+		wasAtBottom := v.list.cursor == len(v.list.contacts)-1
+		v.list.gotoLoadedBottom()
+		if wasAtBottom {
+			return v.loadMoreContacts()
+		}
+	case tuikeymap.ActionContactsListOpen:
 		if contact := v.list.selected(); contact != nil {
 			return v.requestContactDetail(contact.ID)
 		}
-	default:
-		switch msg.String() {
-		case "k":
-			v.list.moveUp()
-		case "j":
-			v.list.moveDown()
-			return v.loadMoreContacts()
-		case "a":
-			return v.startAddContact()
-		case "r":
-			return v.requestContacts()
-		case "u":
-			if v.lastHiddenID != 0 {
-				return v.revealContact(v.lastHiddenID)
-			}
+	case tuikeymap.ActionContactsListAdd:
+		return v.startAddContact()
+	case tuikeymap.ActionContactsListReload:
+		return v.requestContacts()
+	case tuikeymap.ActionContactsListReveal:
+		if v.lastHiddenID != 0 {
+			return v.revealContact(v.lastHiddenID)
 		}
 	}
 	return nil
@@ -391,7 +444,7 @@ func (v *contactsView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (v *contactsView) InThread() bool { return v.inDetail }
 
-func (v *contactsView) ExitDetail(_ string) {
+func (v *contactsView) ExitDetail(_ bool) {
 	if v.requests.loading && v.requests.kind == contactRequestMutation {
 		return
 	}

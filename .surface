@@ -100,6 +100,12 @@ hey compose --subject
 hey compose --thread-id
 hey compose --to
 hey config
+hey config keys
+hey config keys defaults
+hey config keys reset
+hey config keys set
+hey config keys unbind
+hey config keys validate
 hey config set
 hey config show
 hey config trust-local

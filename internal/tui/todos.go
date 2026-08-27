@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // A to-do is named, so this modal has an input as well as a list, and one of three
@@ -140,8 +141,8 @@ func (p *todoPicker) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (p *todoPicker) moveCursor(msg tea.KeyPressMsg) {
-	p.cursor = stepListCursor(p.cursor, len(p.todos), msg)
+func (p *todoPicker) moveCursor(delta int) {
+	p.cursor = stepListCursor(p.cursor, len(p.todos), delta)
 	p.confirmed = 0
 }
 
@@ -196,29 +197,38 @@ func (p *todoPicker) draw(base string, width, height int) string {
 	return overlayModal(base, modalFrame(todosSectionLabel, body, width), width, height)
 }
 
-func (p *todoPicker) helpBindings() []helpBinding {
+func (p *todoPicker) helpBindings(keys tuikeymap.Map) []helpBinding {
 	if p.editing() {
-		save := "add"
-		if p.mode == todoRenaming {
-			save = "rename"
+		bindings := resolvedHelpBindings(keys, tuikeymap.ActionCalendarTodoToggle)
+		if len(bindings) > 0 {
+			bindings[0].desc = map[bool]string{true: "rename", false: "add"}[p.mode == todoRenaming]
 		}
-		return []helpBinding{{"enter", save}, {"esc", "cancel"}}
+		return append(bindings, helpBinding{"esc", "cancel"})
 	}
 
-	bindings := []helpBinding{{"↑↓", "choose"}}
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarTodoPrevious,
+		tuikeymap.ActionCalendarTodoNext,
+	)
 	if selected := p.selected(); selected != nil {
-		doneLabel := "mark done"
-		if selected.Done() {
-			doneLabel = "clear"
+		actions := []string{tuikeymap.ActionCalendarTodoToggle, tuikeymap.ActionCalendarTodoEdit, tuikeymap.ActionCalendarTodoDelete}
+		itemBindings := resolvedHelpBindings(keys, actions...)
+		for i := range itemBindings {
+			switch itemBindings[i].key {
+			case keys.Label(tuikeymap.ActionCalendarTodoToggle):
+				if selected.Done() {
+					itemBindings[i].desc = "clear"
+				} else {
+					itemBindings[i].desc = "mark done"
+				}
+			case keys.Label(tuikeymap.ActionCalendarTodoDelete):
+				if p.confirmed == selected.ID {
+					itemBindings[i].desc = "press again to delete"
+				}
+			}
 		}
-		deleteLabel := "delete"
-		if p.confirmed == selected.ID {
-			deleteLabel = "press x again to delete"
-		}
-		bindings = append(bindings,
-			helpBinding{"enter", doneLabel},
-			helpBinding{"e", "rename"},
-			helpBinding{"x", deleteLabel})
+		bindings = append(bindings, itemBindings...)
 	}
-	return append(bindings, helpBinding{"a", "new to-do"}, helpBinding{"esc", "close"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarTodoAdd, tuikeymap.ActionCalendarTodoClose)...)
+	return append(bindings, helpBinding{"esc", "close"})
 }

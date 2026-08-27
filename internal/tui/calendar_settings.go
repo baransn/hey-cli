@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 const (
@@ -59,41 +61,33 @@ func (f *calendarSettingsForm) step(delta int) {
 }
 
 // handleKey answers whether the key was the save.
-func (f *calendarSettingsForm) handleKey(msg tea.KeyPressMsg) bool {
+func (f *calendarSettingsForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) bool {
 	if f.saving {
 		return false
 	}
 
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	action := keys.Action(tuikeymap.ContextCalendarSettings, msg.String())
+	switch action {
+	case tuikeymap.ActionCalendarSettingsPreviousField:
 		f.step(-1)
-		return false
-	case msg.Key().Code == tea.KeyTab, msg.Key().Code == tea.KeyEnter:
+	case tuikeymap.ActionCalendarSettingsNextField:
 		f.step(1)
-		return false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionCalendarSettingsSave:
 		return f.submit()
-	}
-
-	switch f.focus {
-	case settingsFieldWeekStart:
-		f.chooseWeekStart(msg)
-	case settingsFieldClock:
-		if isSpace(msg) {
+	case tuikeymap.ActionCalendarSettingsPreviousChoice:
+		if f.focus == settingsFieldWeekStart {
+			f.weekStart = (f.weekStart + 6) % 7
+		}
+	case tuikeymap.ActionCalendarSettingsNextChoice:
+		if f.focus == settingsFieldWeekStart {
+			f.weekStart = (f.weekStart + 1) % 7
+		}
+	case tuikeymap.ActionCalendarSettingsToggle:
+		if f.focus == settingsFieldClock {
 			f.use24 = !f.use24
 		}
 	}
 	return false
-}
-
-// chooseWeekStart walks the seven days with the arrows, wrapping at either end.
-func (f *calendarSettingsForm) chooseWeekStart(msg tea.KeyPressMsg) {
-	switch msg.Key().Code {
-	case tea.KeyUp, tea.KeyLeft:
-		f.weekStart = (f.weekStart + 6) % 7
-	case tea.KeyDown, tea.KeyRight:
-		f.weekStart = (f.weekStart + 1) % 7
-	}
 }
 
 // submit answers whether there is a write to make: a form nobody changed is told so
@@ -114,15 +108,21 @@ func (f *calendarSettingsForm) changed() bool {
 	return f.weekStart != f.weekStartArrived || f.use24 != f.use24Arrived
 }
 
-func (f *calendarSettingsForm) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"tab", "next field"}}
-	switch f.focus {
-	case settingsFieldWeekStart:
-		bindings = append(bindings, helpBinding{"↑↓", "a day"})
-	case settingsFieldClock:
-		bindings = append(bindings, helpBinding{"space", "toggle"})
+func (f *calendarSettingsForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarSettingsNextField,
+		tuikeymap.ActionCalendarSettingsPreviousField,
+	)
+	if f.focus == settingsFieldWeekStart {
+		bindings = append(bindings, resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarSettingsPreviousChoice,
+			tuikeymap.ActionCalendarSettingsNextChoice,
+		)...)
+	} else {
+		bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarSettingsToggle)...)
 	}
-	return append(bindings, helpBinding{"ctrl+s", "save"}, helpBinding{"esc", "cancel"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarSettingsSave)...)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *calendarSettingsForm) title() string { return "Calendar settings" }

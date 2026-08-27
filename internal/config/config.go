@@ -31,14 +31,50 @@ const (
 )
 
 type Config struct {
-	BaseURL   string `json:"base_url"`
-	AccountID string `json:"account_id,omitempty"`
-	Onboarded bool   `json:"onboarded,omitempty"`
+	BaseURL   string    `json:"base_url"`
+	AccountID string    `json:"account_id,omitempty"`
+	Onboarded bool      `json:"onboarded,omitempty"`
+	TUI       TUIConfig `json:"tui,omitempty"`
 
 	sources             map[string]Source
 	globalConfig        fileConfig
 	localConfig         *LocalConfig
 	trustedLocalConfigs map[string]trustedLocalConfigRecord
+}
+
+type TUIConfig struct {
+	Keybindings map[string][]string `json:"keybindings,omitempty"`
+	parseError  string
+}
+
+func (c *TUIConfig) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Keybindings json.RawMessage `json:"keybindings"`
+	}
+	if unmarshalErr := json.Unmarshal(data, &raw); unmarshalErr != nil {
+		c.deferParseError(unmarshalErr)
+		return nil
+	}
+	if len(raw.Keybindings) == 0 {
+		return nil
+	}
+	if unmarshalErr := json.Unmarshal(raw.Keybindings, &c.Keybindings); unmarshalErr != nil {
+		c.deferParseError(unmarshalErr)
+	}
+	return nil
+}
+
+// deferParseError records a malformed tui section so the strict paths (TUI startup,
+// key CLI helpers, doctor) can report it while ordinary config loading keeps working.
+func (c *TUIConfig) deferParseError(err error) {
+	c.parseError = err.Error()
+}
+
+func (c TUIConfig) Error() error {
+	if c.parseError == "" {
+		return nil
+	}
+	return fmt.Errorf("invalid TUI configuration: %s", c.parseError)
 }
 
 type fileConfig struct {
@@ -48,6 +84,7 @@ type fileConfig struct {
 	Cover               string                              `json:"cover,omitempty"`
 	LastCalendarID      int64                               `json:"last_calendar_id,omitempty"`
 	HelpHidden          bool                                `json:"help_hidden,omitempty"`
+	TUI                 *TUIConfig                          `json:"tui,omitempty"`
 	AccountDefaults     map[string]string                   `json:"account_defaults,omitempty"`
 	TrustedLocalConfigs map[string]trustedLocalConfigRecord `json:"trusted_local_configs,omitempty"`
 }
@@ -167,6 +204,9 @@ func load(localPath string) (*Config, error) {
 	// must not be able to suppress (or force) the first-run wizard.
 	if global.Onboarded != nil {
 		cfg.Onboarded = *global.Onboarded
+	}
+	if global.TUI != nil {
+		cfg.TUI = cloneTUIConfig(*global.TUI)
 	}
 
 	var local fileConfig
@@ -478,6 +518,40 @@ func (c *Config) SaveAccountID(accountID string) error {
 	return saveGlobalConfig(file)
 }
 
+func cloneTUIConfig(tui TUIConfig) TUIConfig {
+	cloned := TUIConfig{parseError: tui.parseError}
+	if tui.Keybindings != nil {
+		cloned.Keybindings = make(map[string][]string, len(tui.Keybindings))
+		for action, keys := range tui.Keybindings {
+			cloned.Keybindings[action] = append([]string(nil), keys...)
+		}
+	}
+	return cloned
+}
+
+// SaveTUIKeybindings stores global TUI key overrides while leaving every other setting
+// alone. TUI settings are never read from repository-local configuration.
+func (c *Config) SaveTUIKeybindings(keybindings map[string][]string) error {
+	file, err := loadGlobalFileConfig()
+	if err != nil {
+		return err
+	}
+	if err := migrateLegacyAccountDefault(&file); err != nil {
+		return err
+	}
+	tui := cloneTUIConfig(TUIConfig{Keybindings: keybindings})
+	if len(tui.Keybindings) == 0 {
+		file.TUI = nil
+	} else {
+		file.TUI = &tui
+	}
+	if err := saveGlobalConfig(file); err != nil {
+		return err
+	}
+	c.TUI = tui
+	return nil
+}
+
 func loadGlobalFileConfig() (fileConfig, error) {
 	return readFileConfig(globalConfigPath())
 }
@@ -502,7 +576,7 @@ func migrateLegacyAccountDefault(file *fileConfig) error {
 
 // fileConfigKeys are the keys the fileConfig schema owns. A rewrite replaces
 // exactly these; every other key in the file is preserved verbatim.
-var fileConfigKeys = []string{"base_url", "account_id", "onboarded", "cover", "help_hidden", "account_defaults", "trusted_local_configs"}
+var fileConfigKeys = []string{"base_url", "account_id", "onboarded", "cover", "help_hidden", "tui", "account_defaults", "trusted_local_configs"}
 
 // legacyCredentialKeys are the embedded-credential fields of the pre-store
 // config format. They survive every ordinary rewrite (deleting a credential

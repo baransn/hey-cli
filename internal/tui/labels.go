@@ -5,6 +5,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // labelPicker is a modal for choosing a label (folder) to open.
@@ -40,16 +41,24 @@ func (p *labelPicker) selectedBoxIndex() int {
 }
 
 func (p *labelPicker) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	switch view.vc.keys.Action(tuikeymap.ContextMailLabelPicker, msg.String()) {
+	case tuikeymap.ActionMailLabelPickerOpen:
 		if index := p.selectedBoxIndex(); index >= 0 {
 			return view.switchBox(index), false
 		}
 		return nil, false
+	case tuikeymap.ActionMailLabelPickerPrevious:
+		if p.cursor > 0 {
+			p.cursor--
+		}
+	case tuikeymap.ActionMailLabelPickerNext:
+		if p.cursor < len(p.boxIndexes)-1 {
+			p.cursor++
+		}
 	}
-	p.update(msg)
 	return nil, true
 }
 
@@ -57,18 +66,17 @@ func (p *labelPicker) draw(view *mailView) string {
 	return p.overlay(view.listView(), view.vc.width, view.vc.height)
 }
 
-func (p *labelPicker) update(msg tea.KeyPressMsg) {
-	p.cursor = stepListCursor(p.cursor, len(p.boxIndexes), msg)
-}
-
+// overlay composites the picker as a centered modal over the base content
+// using a lipgloss layer compositor.
 func (p *labelPicker) overlay(base string, width, height int) string {
 	return overlayModal(base, framedList("Labels", p.names, p.cursor, width, height), width, height)
 }
 
-func (p *labelPicker) helpBindings() []helpBinding {
-	return []helpBinding{
-		{"↑/↓", "choose"},
-		{"enter", "open"},
-		{"esc", "cancel"},
-	}
+func (p *labelPicker) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys,
+		tuikeymap.ActionMailLabelPickerPrevious,
+		tuikeymap.ActionMailLabelPickerNext,
+		tuikeymap.ActionMailLabelPickerOpen,
+	)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }

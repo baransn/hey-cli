@@ -15,6 +15,7 @@ import (
 
 	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type bulkReplyDraftLoadedMsg struct {
@@ -100,15 +101,37 @@ func (f *bulkReplyForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd,
 		return nil, false
 	}
 	if !f.composing {
-		if msg.Key().Code == tea.KeyEnter {
+		switch view.vc.keys.Action(tuikeymap.ContextMailBulkReplyPreview, msg.String()) {
+		case tuikeymap.ActionMailBulkReplyPreviewWrite:
 			f.composing = true
 			return f.body.Focus(), true
+		case tuikeymap.ActionMailBulkReplyPreviewLineDown:
+			f.preview.ScrollDown(1)
+		case tuikeymap.ActionMailBulkReplyPreviewLineUp:
+			f.preview.ScrollUp(1)
+		case tuikeymap.ActionMailBulkReplyPreviewPageDown:
+			f.preview.PageDown()
+		case tuikeymap.ActionMailBulkReplyPreviewPageUp:
+			f.preview.PageUp()
+		case tuikeymap.ActionMailBulkReplyPreviewHalfPageDown:
+			f.preview.HalfPageDown()
+		case tuikeymap.ActionMailBulkReplyPreviewHalfPageUp:
+			f.preview.HalfPageUp()
+		case tuikeymap.ActionMailBulkReplyPreviewGotoTop:
+			f.preview.GotoTop()
+		case tuikeymap.ActionMailBulkReplyPreviewGotoBottom:
+			f.preview.GotoBottom()
+		case tuikeymap.ActionMailBulkReplyPreviewLeft:
+			f.preview.ScrollLeft(1)
+		case tuikeymap.ActionMailBulkReplyPreviewRight:
+			f.preview.ScrollRight(1)
 		}
-		var cmd tea.Cmd
-		f.preview, cmd = f.preview.Update(msg)
-		return cmd, true
+		return nil, true
 	}
-	if msg.String() == "ctrl+s" {
+	if msg.Key().Code == tea.KeyEnter {
+		return f.update(msg), true
+	}
+	if view.vc.keys.Action(tuikeymap.ContextMailBulkReplyCompose, msg.String()) == tuikeymap.ActionMailBulkReplySend {
 		if strings.TrimSpace(f.body.Value()) == "" {
 			f.status = "Message is empty"
 			f.isError = true
@@ -138,11 +161,25 @@ func (f *bulkReplyForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *bulkReplyForm) helpBindings() []helpBinding {
+func (f *bulkReplyForm) helpBindings(view *mailView) []helpBinding {
 	if !f.composing {
-		return []helpBinding{{"↑↓", "review recipients"}, {"enter", "write reply"}, {"esc", "cancel"}}
+		bindings := resolvedHelpBindings(view.vc.keys,
+			tuikeymap.ActionMailBulkReplyPreviewLineUp,
+			tuikeymap.ActionMailBulkReplyPreviewLineDown,
+			tuikeymap.ActionMailBulkReplyPreviewPageUp,
+			tuikeymap.ActionMailBulkReplyPreviewPageDown,
+			tuikeymap.ActionMailBulkReplyPreviewHalfPageUp,
+			tuikeymap.ActionMailBulkReplyPreviewHalfPageDown,
+			tuikeymap.ActionMailBulkReplyPreviewGotoTop,
+			tuikeymap.ActionMailBulkReplyPreviewGotoBottom,
+			tuikeymap.ActionMailBulkReplyPreviewLeft,
+			tuikeymap.ActionMailBulkReplyPreviewRight,
+			tuikeymap.ActionMailBulkReplyPreviewWrite,
+		)
+		return append(bindings, helpBinding{"esc", "cancel"})
 	}
-	return []helpBinding{{"ctrl+s", "send to all"}, {"esc", "cancel"}}
+	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailBulkReplySend)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 // restyle re-renders the preview, whose content is built with the styles it was drawn
@@ -189,7 +226,7 @@ func (f *bulkReplyForm) previewContent(width int) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString(labelStyle.Render("Review every recipient, then press enter to write the reply."))
+	b.WriteString(labelStyle.Render("Review every recipient before writing the reply."))
 	return b.String()
 }
 

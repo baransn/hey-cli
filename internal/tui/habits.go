@@ -4,11 +4,11 @@ import (
 	"image/color"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	habitvalues "github.com/basecamp/hey-cli/internal/habit"
 	"github.com/basecamp/hey-cli/internal/terminal"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // heyColors stands HEY's colors up as ANSI slots, for the reason styles.go and covers.go
@@ -103,8 +103,8 @@ func (p *habitPicker) selected() *Recording {
 	return &p.habits[p.cursor]
 }
 
-func (p *habitPicker) moveCursor(msg tea.KeyPressMsg) {
-	p.cursor = stepListCursor(p.cursor, len(p.habits), msg)
+func (p *habitPicker) moveCursor(delta int) {
+	p.cursor = stepListCursor(p.cursor, len(p.habits), delta)
 	p.confirmed = 0
 }
 
@@ -153,22 +153,32 @@ func (p *habitPicker) draw(base string, width, height int) string {
 	return overlayModal(base, modalFrame("Habits", body, width), width, height)
 }
 
-func (p *habitPicker) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"↑↓", "choose"}}
+func (p *habitPicker) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarHabitPrevItem,
+		tuikeymap.ActionCalendarHabitNextItem,
+	)
 	if selected := p.selected(); selected != nil {
 		if p.completable {
-			doneLabel := "mark done"
-			if selected.Done() {
-				doneLabel = "clear"
+			toggle := resolvedHelpBindings(keys, tuikeymap.ActionCalendarHabitToggle)
+			if len(toggle) > 0 && selected.Done() {
+				toggle[0].desc = "clear"
 			}
-			bindings = append(bindings, helpBinding{"enter", doneLabel})
+			bindings = append(bindings, toggle...)
 		}
-		deleteLabel := "delete"
+		itemBindings := resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarHabitEditItem,
+			tuikeymap.ActionCalendarHabitDeleteItem,
+		)
 		if p.confirmed == selected.ID {
-			deleteLabel = "press x again to delete"
+			for i := range itemBindings {
+				if itemBindings[i].key == keys.Label(tuikeymap.ActionCalendarHabitDeleteItem) {
+					itemBindings[i].desc = "press again to delete"
+				}
+			}
 		}
-		bindings = append(bindings, helpBinding{"e", "edit"}, helpBinding{"x", deleteLabel})
+		bindings = append(bindings, itemBindings...)
 	}
-	bindings = append(bindings, helpBinding{"a", "new habit"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarHabitCreate, tuikeymap.ActionCalendarHabitClose)...)
 	return append(bindings, helpBinding{"esc", "close"})
 }

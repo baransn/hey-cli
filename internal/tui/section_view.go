@@ -6,6 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 // viewContext holds shared dependencies injected into every sectionView.
@@ -22,6 +24,7 @@ type viewContext struct {
 	sdk                  *hey.Client
 	ctx                  context.Context
 	styles               styles
+	keys                 tuikeymap.Map
 	imageRenderer        imageRenderer
 	imageFetcher         imageFetcher
 	saveAttachment       attachmentSaveFunc
@@ -95,8 +98,9 @@ type pendingDetailCanceler interface {
 	CancelPendingDetail() bool
 }
 
-// detailExiter lets a section preserve the distinct back and exit behavior of
-// Escape and q while a nested view or request is active.
+// detailExiter lets a section preserve the distinct back and exit behavior of Escape and
+// the Back action while a nested view or request is active. back reports which one
+// pressed it.
 type detailExiter interface {
-	ExitDetail(key string)
+	ExitDetail(back bool)
 }

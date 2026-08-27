@@ -6,6 +6,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type mailSearchForm struct {
@@ -31,10 +33,10 @@ func (f *mailSearchForm) resize(width, _ int) {
 }
 
 func (f *mailSearchForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	switch msg.Key().Code {
-	case tea.KeyEscape:
+	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
-	case tea.KeyEnter:
+	}
+	if view.vc.keys.Action(tuikeymap.ContextMailSearchForm, msg.String()) == tuikeymap.ActionMailSearchSubmit {
 		query := strings.TrimSpace(f.input.Value())
 		if query == "" {
 			f.status = "Enter words to search for"
@@ -55,11 +57,9 @@ func (f *mailSearchForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *mailSearchForm) helpBindings() []helpBinding {
-	return []helpBinding{
-		{"enter", "search"},
-		{"esc", "cancel"},
-	}
+func (f *mailSearchForm) helpBindings(view *mailView) []helpBinding {
+	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailSearchSubmit)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *mailSearchForm) restyle(s styles) {

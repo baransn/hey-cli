@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,13 +15,14 @@ import (
 	"github.com/basecamp/hey-cli/internal/apierr"
 	"github.com/basecamp/hey-cli/internal/output"
 	"github.com/basecamp/hey-cli/internal/tui"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 func stubRunTUI(t *testing.T) *int {
 	t.Helper()
 	calls := 0
 	orig := runTUI
-	runTUI = func(*hey.Client, *hey.Client, string, tui.Watchers, tui.Options) error {
+	runTUI = func(*hey.Client, *hey.Client, string, tui.Watchers, tui.Options, ...tuikeymap.Map) error {
 		calls++
 		return nil
 	}
@@ -108,7 +111,7 @@ func TestHeyTuiTopicStartsAtTheRequestedThread(t *testing.T) {
 	server := quietServer(t)
 	original := runTUI
 	var options tui.Options
-	runTUI = func(_ *hey.Client, _ *hey.Client, _ string, _ tui.Watchers, got tui.Options) error {
+	runTUI = func(_ *hey.Client, _ *hey.Client, _ string, _ tui.Watchers, got tui.Options, _ ...tuikeymap.Map) error {
 		options = got
 		return nil
 	}
@@ -151,7 +154,7 @@ func TestHeyTuiScreenerStartsAtTheScreener(t *testing.T) {
 	server := quietServer(t)
 	original := runTUI
 	var options tui.Options
-	runTUI = func(_ *hey.Client, _ *hey.Client, _ string, _ tui.Watchers, got tui.Options) error {
+	runTUI = func(_ *hey.Client, _ *hey.Client, _ string, _ tui.Watchers, got tui.Options, _ ...tuikeymap.Map) error {
 		options = got
 		return nil
 	}
@@ -245,6 +248,61 @@ func TestHeyTuiRejectsNonPositiveTopicIDs(t *testing.T) {
 	}
 	if *calls != 0 || remoteCalls != 0 {
 		t.Fatalf("invalid topics launched TUI %d times and made %d remote calls", *calls, remoteCalls)
+	}
+}
+
+// Invalid TUI keybindings are a strict-path error: they must stop `hey tui` before
+// the terminal enters alternate-screen mode, without touching any other command.
+func TestHeyTuiRejectsInvalidKeybindingsBeforeOpening(t *testing.T) {
+	isolateAgents(t)
+	tuiCalls := stubRunTUI(t)
+	server := quietServer(t)
+
+	home := t.TempDir()
+	dir := filepath.Join(home, "hey-cli")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"tui":{"keybindings":{"esc":["x"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err := runAuthCommand(t, home, server.URL, "environment-token", false, "tui")
+	if err == nil {
+		t.Fatal("hey tui with an unknown action name must fail")
+	}
+	if *tuiCalls != 0 {
+		t.Error("the TUI opened despite the invalid keybindings")
+	}
+	assertContains(t, err.Error(), "unknown TUI action")
+}
+
+// The map the CLI resolves is the map the TUI runs with: a remap in the global
+// config reaches the runner, so routing and help cannot drift from configuration.
+func TestHeyTuiPassesResolvedMapToRunner(t *testing.T) {
+	isolateAgents(t)
+	server := quietServer(t)
+
+	orig := runTUI
+	runTUI = func(rootSDK, sdk *hey.Client, account string, watchers tui.Watchers, _ tui.Options, maps ...tuikeymap.Map) error {
+		if len(maps) != 1 || maps[0].Primary(tuikeymap.ActionMailReaderMarkUnseen) != "U" {
+			t.Errorf("runTUI did not receive the resolved keymap: %v", maps)
+		}
+		return nil
+	}
+	t.Cleanup(func() { runTUI = orig })
+
+	home := t.TempDir()
+	dir := filepath.Join(home, "hey-cli")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"tui":{"keybindings":{"mail.reader.mark_unseen":["U"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := runAuthCommand(t, home, server.URL, "environment-token", false, "tui"); err != nil {
+		t.Fatalf("hey tui: %v", err)
 	}
 }
 

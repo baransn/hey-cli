@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	habitvalues "github.com/basecamp/hey-cli/internal/habit"
+	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
 
 type habitFormMode int
@@ -141,18 +142,18 @@ func (f *habitForm) validate() string {
 	return ""
 }
 
-func (f *habitForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (f *habitForm) handleKey(keys tuikeymap.Map, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.saving {
 		return nil, false
 	}
-	switch {
-	case msg.Key().Code == tea.KeyTab && msg.Key().Mod == tea.ModShift:
+	switch keys.Action(tuikeymap.ContextCalendarHabitForm, msg.String()) {
+	case tuikeymap.ActionCalendarHabitFormPreviousField:
 		f.focus = (f.focus + habitFieldCount - 1) % habitFieldCount
 		return f.focusCurrent(), false
-	case msg.Key().Code == tea.KeyTab || msg.Key().Code == tea.KeyEnter:
+	case tuikeymap.ActionCalendarHabitFormNextField:
 		f.focus = (f.focus + 1) % habitFieldCount
 		return f.focusCurrent(), false
-	case msg.String() == "ctrl+s":
+	case tuikeymap.ActionCalendarHabitFormSave:
 		if problem := f.validate(); problem != "" {
 			f.status = problem
 			f.isError = true
@@ -166,38 +167,41 @@ func (f *habitForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.focus == habitFieldName {
 		return f.update(msg), false
 	}
-	f.choose(msg)
+	f.choose(keys.Action(tuikeymap.ContextCalendarHabitForm, msg.String()))
 	return nil, false
 }
 
 // choose moves within the focused picker. Days are toggled rather than stepped through,
 // since a habit is on any set of the seven.
-func (f *habitForm) choose(msg tea.KeyPressMsg) {
+func (f *habitForm) choose(action string) {
+	delta := 0
+	switch action {
+	case tuikeymap.ActionCalendarHabitFormPreviousChoice:
+		delta = -1
+	case tuikeymap.ActionCalendarHabitFormNextChoice:
+		delta = 1
+	case tuikeymap.ActionCalendarHabitFormToggle:
+		if f.focus == habitFieldDays {
+			f.days[f.dayCursor] = !f.days[f.dayCursor]
+		}
+		return
+	}
+	if delta == 0 {
+		return
+	}
 	switch f.focus {
 	case habitFieldIcon:
-		f.icon = wrapIndex(f.icon, len(habitvalues.Icons), msg)
+		f.icon = wrapIndex(f.icon, len(habitvalues.Icons), delta)
 	case habitFieldColor:
-		f.color = wrapIndex(f.color, len(habitvalues.Colors), msg)
+		f.color = wrapIndex(f.color, len(habitvalues.Colors), delta)
 	case habitFieldDays:
-		switch msg.String() {
-		case " ", "space":
-			f.days[f.dayCursor] = !f.days[f.dayCursor]
-		default:
-			f.dayCursor = wrapIndex(f.dayCursor, len(f.days), msg)
-		}
+		f.dayCursor = wrapIndex(f.dayCursor, len(f.days), delta)
 	}
 }
 
-// wrapIndex steps a picker's choice by one and comes round the other side, so the
-// forty-seventh icon is one key left of the first.
-func wrapIndex(index, count int, msg tea.KeyPressMsg) int {
-	switch msg.Key().Code {
-	case tea.KeyLeft, tea.KeyUp:
-		return (index + count - 1) % count
-	case tea.KeyRight, tea.KeyDown:
-		return (index + 1) % count
-	}
-	return index
+// wrapIndex steps a picker's choice by one and comes round the other side.
+func wrapIndex(index, count, delta int) int {
+	return (index + delta + count) % count
 }
 
 func (f *habitForm) update(msg tea.Msg) tea.Cmd {
@@ -206,15 +210,31 @@ func (f *habitForm) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (f *habitForm) helpBindings() []helpBinding {
-	bindings := []helpBinding{{"tab", "next field"}}
+func (f *habitForm) helpBindings(keys tuikeymap.Map) []helpBinding {
+	bindings := resolvedHelpBindings(keys,
+		tuikeymap.ActionCalendarHabitFormNextField,
+		tuikeymap.ActionCalendarHabitFormPreviousField,
+	)
 	switch f.focus {
 	case habitFieldIcon, habitFieldColor:
-		bindings = append(bindings, helpBinding{"←→", "choose"})
+		choices := resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarHabitFormPreviousChoice,
+			tuikeymap.ActionCalendarHabitFormNextChoice,
+		)
+		for i := range choices {
+			choices[i].desc = "choose"
+		}
+		bindings = append(bindings, choices...)
 	case habitFieldDays:
-		bindings = append(bindings, helpBinding{"←→", "day"}, helpBinding{"space", "toggle"})
+		choices := resolvedHelpBindings(keys,
+			tuikeymap.ActionCalendarHabitFormPreviousChoice,
+			tuikeymap.ActionCalendarHabitFormNextChoice,
+			tuikeymap.ActionCalendarHabitFormToggle,
+		)
+		bindings = append(bindings, choices...)
 	}
-	return append(bindings, helpBinding{"ctrl+s", "save"}, helpBinding{"esc", "cancel"})
+	bindings = append(bindings, resolvedHelpBindings(keys, tuikeymap.ActionCalendarHabitFormSave)...)
+	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
 func (f *habitForm) title() string {
