@@ -1,6 +1,6 @@
 # Phase 6: Local Message Cache
 
-[Previous: Complete remapping and hardening](05-complete-remapping-and-docs.md) · [Back to plan](PLAN.md)
+[Previous: Complete remapping and hardening](05-complete-remapping-and-docs.md) · [Back to plan](PLAN.md) · [Next: Visible message prefetch](07-visible-message-prefetch.md)
 
 ## Prerequisite
 
