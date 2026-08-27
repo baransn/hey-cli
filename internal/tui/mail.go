@@ -279,6 +279,10 @@ type mailView struct {
 	inThread         bool
 	threadNotice     string // what the open thread's read did not get; stays until the thread is left
 	contentHeight    int    // the rows the section has, which the thread's notices and viewport share
+	readerDocument   readerDocument
+	readerQuery      string
+	readerMatches    []readerMatch
+	readerMatchIndex int
 
 	modal                  modal       // the form or picker over the list, and the only one there can be
 	cover                  coverPreset // the session's cover; HEY does not serve one to read
@@ -532,6 +536,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			return cmd, true
 		}
 		v.inThread = true
+		v.clearReaderSearch()
 		v.topicID = msg.topicID
 		v.topicPostingID = msg.postingID
 		v.topicName = msg.title
@@ -973,6 +978,17 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailReaderForward,
 			tuikeymap.ActionMailReaderPaperTrail,
 			tuikeymap.ActionMailReaderMarkUnseen,
+			tuikeymap.ActionMailReaderPageDown,
+			tuikeymap.ActionMailReaderPageUp,
+			tuikeymap.ActionMailReaderHalfPageDown,
+			tuikeymap.ActionMailReaderHalfPageUp,
+			tuikeymap.ActionMailReaderGotoTop,
+			tuikeymap.ActionMailReaderGotoBottom,
+			tuikeymap.ActionMailReaderSearch,
+			tuikeymap.ActionMailReaderSearchNext,
+			tuikeymap.ActionMailReaderSearchPrevious,
+			tuikeymap.ActionMailReaderLeft,
+			tuikeymap.ActionMailReaderRight,
 		}
 		if len(v.attachments) > 0 {
 			actions = append(actions,
@@ -982,7 +998,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 				tuikeymap.ActionMailReaderOpenAttachment,
 			)
 		}
-		return v.helpBindings(actions...)
+		return modifiersLast(v.helpBindings(actions...))
 	}
 	if v.searchActive {
 		return v.helpBindings(tuikeymap.ActionMailListOpen, tuikeymap.ActionMailListSearch)
@@ -1293,6 +1309,18 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.topicViewport.HalfPageDown()
 		case tuikeymap.ActionMailReaderHalfPageUp:
 			v.topicViewport.HalfPageUp()
+		case tuikeymap.ActionMailReaderGotoTop:
+			v.topicViewport.GotoTop()
+		case tuikeymap.ActionMailReaderGotoBottom:
+			v.topicViewport.GotoBottom()
+		case tuikeymap.ActionMailReaderSearch:
+			form := newReaderSearchForm(v.readerQuery, v.vc.styles)
+			v.modal = form
+			return form.init()
+		case tuikeymap.ActionMailReaderSearchNext:
+			v.moveReaderMatch(1)
+		case tuikeymap.ActionMailReaderSearchPrevious:
+			v.moveReaderMatch(-1)
 		case tuikeymap.ActionMailReaderLeft:
 			v.topicViewport.ScrollLeft(1)
 		case tuikeymap.ActionMailReaderRight:
@@ -1393,6 +1421,26 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (v *mailView) Status() string {
+	if !v.inThread || v.topicContent == "" {
+		return ""
+	}
+	position := "Top"
+	if v.topicViewport.AtBottom() {
+		position = "Bot"
+	} else if !v.topicViewport.AtTop() {
+		position = fmt.Sprintf("%d%%", int(v.topicViewport.ScrollPercent()*100))
+	}
+	if v.readerQuery != "" {
+		current := 0
+		if len(v.readerMatches) > 0 {
+			current = v.readerMatchIndex + 1
+		}
+		position += fmt.Sprintf(" · match %d/%d · search: %s", current, len(v.readerMatches), terminal.SanitizeLine(v.readerQuery))
+	}
+	return truncateToWidth(position, max(v.vc.width, 1))
+}
+
 func (v *mailView) InThread() bool {
 	return v.inThread || v.searchActive || v.bundleActive || v.seenActive
 }
@@ -1417,6 +1465,7 @@ func (v *mailView) ExitThread() {
 		v.inThread = false
 		v.threadNotice = ""
 		v.modal = nil
+		v.clearReaderSearch()
 		v.requests.cancel()
 		return
 	}
@@ -2018,10 +2067,44 @@ func (v *mailView) jumpEntry(delta int) {
 }
 
 func (v *mailView) rebuildTopicContent() {
-	rendered, offsets := v.renderEntries(v.entries)
-	v.topicContent = rendered + v.imageContent
-	v.entryOffsets = offsets
+	v.readerDocument, v.entryOffsets = v.buildReaderDocument()
+	v.topicContent, v.readerMatches = highlightReaderDocument(v.readerDocument, v.readerQuery, v.readerMatchIndex)
+	if v.readerMatchIndex >= len(v.readerMatches) {
+		v.readerMatchIndex = max(len(v.readerMatches)-1, 0)
+	}
 	v.topicViewport.SetContent(v.topicContent)
+}
+
+func (v *mailView) clearReaderSearch() {
+	if v.readerQuery != "" {
+		v.topicContent = v.readerDocument.content
+		v.topicViewport.SetContent(v.topicContent)
+	}
+	v.readerQuery = ""
+	v.readerMatches = nil
+	v.readerMatchIndex = 0
+}
+
+func (v *mailView) applyReaderSearch(query string) {
+	v.readerQuery = strings.TrimSpace(query)
+	v.readerMatchIndex = 0
+	v.readerDocument, v.entryOffsets = v.buildReaderDocument()
+	v.topicContent, v.readerMatches = highlightReaderDocument(v.readerDocument, v.readerQuery, v.readerMatchIndex)
+	v.topicViewport.SetContent(v.topicContent)
+	if len(v.readerMatches) > 0 {
+		match := v.readerMatches[v.readerMatchIndex]
+		v.topicViewport.EnsureVisible(match.line, match.start, match.end)
+	}
+}
+
+func (v *mailView) moveReaderMatch(delta int) {
+	if len(v.readerMatches) == 0 {
+		return
+	}
+	v.readerMatchIndex = (v.readerMatchIndex + delta + len(v.readerMatches)) % len(v.readerMatches)
+	v.rebuildTopicContent()
+	m := v.readerMatches[v.readerMatchIndex]
+	v.topicViewport.EnsureVisible(m.line, m.start, m.end)
 }
 
 func (v *mailView) openSelected() tea.Cmd {
@@ -2839,58 +2922,82 @@ func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topi
 // --- Entry rendering ---
 
 // renderEntries renders the thread's messages and returns the content along
-// with the line each message header starts on, for j/k jumps.
+// with the line each message header starts on, for message jumps.
 func (v *mailView) renderEntries(entries []mail.Entry) (string, []int) {
-	var b strings.Builder
+	document, offsets := v.buildReaderDocumentFor(entries, "")
+	return document.content, offsets
+}
+
+func (v *mailView) buildReaderDocument() (readerDocument, []int) {
+	document, offsets := v.buildReaderDocumentFor(v.entries, v.topicName)
+	document.content += v.imageContent
+	return document, offsets
+}
+
+func (v *mailView) buildReaderDocumentFor(entries []mail.Entry, subject string) (readerDocument, []int) {
+	var b readerDocumentBuilder
 	offsets := make([]int, 0, len(entries))
-	lineCount := 0
 	sepWidth := max(v.vc.width-4, 40)
 	sep := v.vc.styles.separator.Render(strings.Repeat("─", sepWidth))
 
-	// The subject heads the thread, centered over the first message the way
-	// the web app titles a topic.
-	if subject := terminal.SanitizeLine(v.topicName); subject != "" {
+	if subject = terminal.SanitizeLine(subject); subject != "" {
 		centered := lipgloss.NewStyle().Width(sepWidth).Align(lipgloss.Center).Foreground(colorBright).Bold(true).
 			Render(truncateStr(subject, sepWidth))
-		fmt.Fprintf(&b, "%s\n\n", centered)
-		lineCount += 2
+		b.write(centered, true)
+		b.write("\n\n", false)
 	}
-
-	for i, e := range entries {
+	for i, entry := range entries {
 		if i > 0 {
-			fmt.Fprintf(&b, "%s\n", sep)
-			lineCount++
+			b.write(sep+"\n", false)
 		}
-		offsets = append(offsets, lineCount)
-		entryStart := b.Len()
+		offsets = append(offsets, b.line)
 
-		from := e.Creator.Name
+		from := entry.Creator.Name
+		if entry.AlternativeSenderName != "" {
+			from = entry.AlternativeSenderName
+		}
+		address := entry.Creator.EmailAddress
 		if from == "" {
-			from = e.Creator.EmailAddress
+			from, address = address, ""
 		}
-		if e.AlternativeSenderName != "" {
-			from = e.AlternativeSenderName
+		if address != "" {
+			from += " <" + address + ">"
 		}
-
-		// A full blank line separates the header from whatever follows it —
-		// the summary here, or the body's own leading blank when there is none.
-		fmt.Fprintf(&b, "%s  %s\n", v.vc.styles.entryFrom.Render(terminal.SanitizeLine(from)), v.vc.styles.entryDate.Render(formatDisplayDateTime(e.CreatedAt)))
-		if e.Summary != "" {
-			fmt.Fprintf(&b, "\n%s\n", terminal.SanitizeLine(e.Summary))
+		b.write(v.vc.styles.entryFrom.Render(terminal.SanitizeLine(from)), true)
+		b.write("  "+v.vc.styles.entryDate.Render(formatDisplayDateTime(entry.CreatedAt))+"\n", false)
+		if entry.Summary != "" {
+			b.write("\n", false)
+			b.write(terminal.SanitizeLine(entry.Summary)+"\n", true)
 		}
 		switch {
-		case !e.Body.IsEmpty():
-			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryBody.Render(markdown.RenderReader(e.Body, sepWidth)))
-		case e.BodyState == string(threadload.StateOverLimit), e.BodyState == string(threadload.StateFailed):
-			fmt.Fprintf(&b, "\n%s\n", v.vc.styles.entryDate.Render("(body not read: "+e.BodyState+")"))
+		case !entry.Body.IsEmpty():
+			b.write("\n", false)
+			b.write(v.vc.styles.entryBody.Render(markdown.RenderReader(entry.Body, sepWidth))+"\n", true)
+		case entry.BodyState == string(threadload.StateOverLimit), entry.BodyState == string(threadload.StateFailed):
+			b.write("\n"+v.vc.styles.entryDate.Render("(body not read: "+entry.BodyState+")")+"\n", false)
 		}
-		entryAttachments := attachmentsForMessage(v.attachments, e.ID)
-		if panel := renderAttachmentPanel(entryAttachments, selectedAttachmentForMessage(v.attachments, v.attachmentCursor, e.ID)); panel != "" {
-			fmt.Fprintf(&b, "\n%s\n", panel)
+		entryAttachments := attachmentsForMessage(v.attachments, entry.ID)
+		if len(entryAttachments) > 0 {
+			selected := selectedAttachmentForMessage(v.attachments, v.attachmentCursor, entry.ID)
+			b.write("\n╭─ Attachments\n", false)
+			for index, attachment := range entryAttachments {
+				marker := " "
+				if index == selected {
+					marker = "›"
+				}
+				b.write(fmt.Sprintf("│ %s %d. ", marker, index+1), false)
+				b.write(terminal.SanitizeLine(attachment.Filename), true)
+				b.write("\n", false)
+				contentType := terminal.SanitizeLine(attachment.ContentType)
+				if contentType == "" {
+					contentType = "unknown type"
+				}
+				b.write(fmt.Sprintf("│     %s · %s\n", contentType, formatAttachmentSize(attachment.ByteSize)), false)
+			}
+			b.write("╰─\n", false)
 		}
-		b.WriteString("\n")
-		lineCount += strings.Count(b.String()[entryStart:], "\n")
+		b.write("\n", false)
 	}
 
-	return b.String(), offsets
+	return b.document(), offsets
 }

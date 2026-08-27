@@ -219,38 +219,72 @@ func TestMailNavRemapChangesBoxShortcuts(t *testing.T) {
 	}
 }
 
-// The reader's scrolling acts through the registry's line/page/half-page actions; the
-// migration to named actions must not change what j, space, b or d do to the viewport.
-func TestMailReaderScrollKeysMoveTheViewport(t *testing.T) {
+func TestMailReaderNavigationKeysMoveTheViewport(t *testing.T) {
 	v := newMailView(testVC())
 	v.inThread = true
 	v.topicViewport.SetContent(strings.Repeat("line\n", 200))
 	v.topicViewport.SetHeight(15)
 
-	before := v.topicViewport.YOffset()
-	if cmd := v.HandleContentKey(keyPress("j")); cmd != nil {
-		t.Errorf("line down produced a command: %v", cmd)
+	v.HandleContentKey(keyPress("j"))
+	if got := v.topicViewport.YOffset(); got != 1 {
+		t.Errorf("j offset = %d, want 1", got)
 	}
-	if got := v.topicViewport.YOffset(); got <= before {
-		t.Errorf("j did not scroll down: %d → %d", before, got)
-	}
-
-	before = v.topicViewport.YOffset()
 	v.HandleContentKey(keyPress("space"))
-	if got := v.topicViewport.YOffset(); got <= before {
-		t.Errorf("space did not page down: %d → %d", before, got)
+	if got := v.topicViewport.YOffset(); got != 16 {
+		t.Errorf("space offset = %d, want 16", got)
 	}
-
-	before = v.topicViewport.YOffset()
 	v.HandleContentKey(keyPress("b"))
-	if got := v.topicViewport.YOffset(); got >= before {
-		t.Errorf("b did not page up: %d → %d", before, got)
+	if got := v.topicViewport.YOffset(); got != 1 {
+		t.Errorf("b offset = %d, want 1", got)
 	}
-
-	before = v.topicViewport.YOffset()
 	v.HandleContentKey(keyPress("d"))
-	if got := v.topicViewport.YOffset(); got <= before {
-		t.Errorf("d did not half-page down: %d → %d", before, got)
+	if got := v.topicViewport.YOffset(); got != 8 {
+		t.Errorf("d offset = %d, want 8", got)
+	}
+	v.HandleContentKey(keyPress("ctrl+u"))
+	if got := v.topicViewport.YOffset(); got != 1 {
+		t.Errorf("ctrl+u offset = %d, want 1", got)
+	}
+	v.HandleContentKey(keyPress("G"))
+	if !v.topicViewport.AtBottom() {
+		t.Fatalf("G did not go to the bottom: %d", v.topicViewport.YOffset())
+	}
+	bottom := v.topicViewport.YOffset()
+	v.HandleContentKey(keyPress("space"))
+	if got := v.topicViewport.YOffset(); got != bottom {
+		t.Errorf("page down at bottom moved %d → %d", bottom, got)
+	}
+	v.HandleContentKey(keyPress("g"))
+	if !v.topicViewport.AtTop() {
+		t.Errorf("g did not go to the top: %d", v.topicViewport.YOffset())
+	}
+}
+
+func TestMailReaderNavigationUsesRemappedActions(t *testing.T) {
+	v := newMailView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailReaderGotoBottom: {"end"},
+		tuikeymap.ActionMailReaderSearch:     {"?"},
+	})
+	v.inThread = true
+	v.topicViewport.SetContent(strings.Repeat("line\n", 200))
+	v.topicViewport.SetHeight(15)
+
+	v.HandleContentKey(keyPress("G"))
+	if !v.topicViewport.AtTop() {
+		t.Error("retired G binding still went to the bottom")
+	}
+	v.HandleContentKey(keyPress("end"))
+	if !v.topicViewport.AtBottom() {
+		t.Error("remapped end binding did not go to the bottom")
+	}
+	v.HandleContentKey(keyPress("/"))
+	if v.CapturingInput() {
+		t.Error("retired / binding still opened reader search")
+	}
+	v.HandleContentKey(keyPress("?"))
+	if !v.CapturingInput() {
+		t.Error("remapped ? binding did not open reader search")
 	}
 }
 

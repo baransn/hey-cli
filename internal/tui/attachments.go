@@ -1,11 +1,6 @@
 package tui
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/basecamp/hey-cli/internal/terminal"
-)
+import "fmt"
 
 type messageAttachment struct {
 	ID          string
@@ -37,29 +32,6 @@ func selectedAttachmentForMessage(attachments []messageAttachment, selected int,
 		}
 	}
 	return localIndex
-}
-
-func renderAttachmentPanel(attachments []messageAttachment, selected int) string {
-	if len(attachments) == 0 {
-		return ""
-	}
-
-	var b strings.Builder
-	b.WriteString("╭─ Attachments\n")
-	for index, attachment := range attachments {
-		marker := " "
-		if index == selected {
-			marker = "›"
-		}
-		contentType := terminal.SanitizeLine(attachment.ContentType)
-		if contentType == "" {
-			contentType = "unknown type"
-		}
-		fmt.Fprintf(&b, "│ %s %d. %s\n", marker, index+1, terminal.SanitizeLine(attachment.Filename))
-		fmt.Fprintf(&b, "│     %s · %s\n", contentType, formatAttachmentSize(attachment.ByteSize))
-	}
-	b.WriteString("╰─")
-	return b.String()
 }
 
 func formatAttachmentSize(size *int64) string {

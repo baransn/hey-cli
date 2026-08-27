@@ -291,8 +291,12 @@ Each phase agent must:
    make build
    ```
 
-9. Commit one coherent phase/checkpoint only after the gate passes.
-10. Leave `.pi/` untracked and untouched.
+9. Stop at a substantial, testable checkpoint and hand control to the operator. Do not update the phase plan's completion/handoff status while the implementation is still uncommitted.
+10. If operator testing finds problems, fix them, rerun the gate and build, and return the checkpoint for testing again.
+11. After the operator explicitly says testing is complete and approves the result, commit the coherent implementation, tests, and user-facing documentation to git **before editing the phase plan document**. The phase plan must never describe approved code as complete but uncommitted.
+12. Only after that code commit exists, update the phase plan with the operator's result, the exact implementation commit SHA, final validation, changed-file and design context, and any remaining work. Commit this handoff-only plan update separately so the next agent starts from a clean, durable state.
+13. Hand off to the next phase only after both commits are present and `git status` contains no phase work.
+14. Leave `.pi/` untracked and untouched.
 
 ## Completion criteria
 

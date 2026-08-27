@@ -297,7 +297,7 @@ func TestHelpPreferenceFailureIsShown(t *testing.T) {
 	}
 }
 
-func TestModelResizesContentWhenThreadHelpChangesHeight(t *testing.T) {
+func TestModelResizesForReaderStatusWithoutAnotherTerminalResize(t *testing.T) {
 	for _, width := range []int{32, 40, 48, 64, 80, 100} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			m := modelWithBoxes()
@@ -305,6 +305,7 @@ func TestModelResizesContentWhenThreadHelpChangesHeight(t *testing.T) {
 			m = updated.(model)
 			m.mailView.requests.id = 7
 			m.mailView.requests.kind = mailRequestTopic
+
 			updated, _ = m.Update(topicLoadedMsg{
 				requestID:   7,
 				boxID:       1,
@@ -314,15 +315,36 @@ func TestModelResizesContentWhenThreadHelpChangesHeight(t *testing.T) {
 				attachments: []messageAttachment{{ID: "501:1", MessageID: 501, Filename: "agenda.pdf"}},
 			})
 			m = updated.(model)
-
-			wantHeight := m.height - headerHeight - m.help.height() - 3
-			if wantHeight < 1 {
-				wantHeight = 1
+			assertModelLayoutHeight(t, m)
+			if m.statusHeight() != 1 {
+				t.Fatal("opening a thread should reserve one status row")
 			}
-			if m.vc.height != wantHeight || m.mailView.topicViewport.Height() != wantHeight {
-				t.Errorf("thread content height = context:%d viewport:%d, want %d for help height %d", m.vc.height, m.mailView.topicViewport.Height(), wantHeight, m.help.height())
+
+			updated, _ = m.Update(keyPress("esc"))
+			m = updated.(model)
+			assertModelLayoutHeight(t, m)
+			if m.statusHeight() != 0 {
+				t.Fatal("leaving a thread should release its status row")
 			}
 		})
+	}
+}
+
+func assertModelLayoutHeight(t *testing.T, m model) {
+	t.Helper()
+	wantContentHeight := max(m.height-headerHeight-m.help.height()-m.statusHeight()-3, 1)
+	if m.vc.height != wantContentHeight {
+		t.Errorf("content height = %d, want %d for status height %d and help height %d", m.vc.height, wantContentHeight, m.statusHeight(), m.help.height())
+	}
+	if m.mailView.topicViewport.Height() != wantContentHeight {
+		t.Errorf("reader viewport height = %d, want %d", m.mailView.topicViewport.Height(), wantContentHeight)
+	}
+	allocatedHeight := headerHeight + m.vc.height + m.statusHeight() + m.help.height() + 3
+	if allocatedHeight != m.height {
+		t.Errorf("allocated layout height = %d, want terminal height %d", allocatedHeight, m.height)
+	}
+	if got := lipgloss.Height(m.View().Content); got > m.height {
+		t.Errorf("rendered model height = %d, exceeds terminal height %d", got, m.height)
 	}
 }
 

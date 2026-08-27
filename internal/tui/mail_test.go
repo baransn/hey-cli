@@ -3030,8 +3030,151 @@ func TestMailViewHelpBindingsInThread(t *testing.T) {
 	v := mailWithPostings()
 	v.inThread = true
 	bindings := v.HelpBindings()
-	if len(bindings) != 4 || bindings[0].key != "r" || bindings[1].key != "f" || bindings[2].key != "p" || bindings[2].desc != "paper trail" || bindings[3].key != "u" || bindings[3].desc != "mark unseen" {
-		t.Errorf("thread mode should offer reply, forward, paper trail, and mark unseen, got %v", bindings)
+	keys := make(map[string]bool)
+	for _, binding := range bindings {
+		if binding.key == "/" {
+			keys[binding.key] = true
+			continue
+		}
+		for _, key := range strings.Split(binding.key, "/") {
+			keys[key] = true
+		}
+	}
+	for _, key := range []string{"r", "f", "p", "u", "space", "pgdown", "b", "pgup", "d", "ctrl+d", "ctrl+u", "g", "G", "/", "n", "N", "left", "h", "right", "l"} {
+		if !keys[key] {
+			t.Errorf("thread mode missing help binding %q: %v", key, bindings)
+		}
+	}
+}
+
+func TestMailViewRendersAndSearchesReaderFields(t *testing.T) {
+	fields := []struct {
+		name  string
+		query string
+	}{
+		{name: "subject", query: "return request"},
+		{name: "sender name", query: "Alice Rivera"},
+		{name: "sender email", query: "alice@example.com"},
+		{name: "body", query: "approval code"},
+		{name: "attachment", query: "signed-agreement.pdf"},
+	}
+	for _, field := range fields {
+		t.Run(field.name, func(t *testing.T) {
+			v := newMailView(testVC())
+			v.topicName = "Quarterly return request"
+			v.entries = []mail.Entry{{
+				ID:      501,
+				Creator: mail.Contact{Name: "Alice Rivera", EmailAddress: "alice@example.com"},
+				Body:    htmlutil.ToMarkdown("<p>Please send the approval code.</p>"),
+			}}
+			v.attachments = []messageAttachment{{MessageID: 501, Filename: "signed-agreement.pdf"}}
+			v.rebuildTopicContent()
+			v.applyReaderSearch(field.query)
+			if len(v.readerMatches) == 0 {
+				t.Fatalf("%s query %q found no reader match in %q", field.name, field.query, stripANSI(v.topicContent))
+			}
+		})
+	}
+}
+
+func TestMailViewReaderSearchExcludesDates(t *testing.T) {
+	created := time.Date(2026, 8, 18, 16, 5, 0, 0, time.UTC)
+	v := newMailView(testVC())
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, CreatedAt: created, Body: htmlutil.ToMarkdown("<p>No dates in the body.</p>")}}
+	v.rebuildTopicContent()
+	displayedDate := formatDisplayDateTime(created)
+	if !strings.Contains(stripANSI(v.topicContent), displayedDate) {
+		t.Fatalf("reader does not display date %q", displayedDate)
+	}
+
+	v.applyReaderSearch(displayedDate)
+	if len(v.readerMatches) != 0 {
+		t.Fatalf("date query matched the reader: %#v", v.readerMatches)
+	}
+}
+
+func TestMailViewReaderSearchWrapsAndClearsOnExit(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicName = "Needle"
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, Body: htmlutil.ToMarkdown("<p>needle twice: needle</p>")}}
+	v.rebuildTopicContent()
+	v.applyReaderSearch("needle")
+	if len(v.readerMatches) != 3 || v.readerMatchIndex != 0 {
+		t.Fatalf("initial search = %d matches at %d, want 3 at 0", len(v.readerMatches), v.readerMatchIndex)
+	}
+
+	v.moveReaderMatch(-1)
+	if v.readerMatchIndex != 2 {
+		t.Errorf("previous match did not wrap to 2: %d", v.readerMatchIndex)
+	}
+	v.moveReaderMatch(1)
+	if v.readerMatchIndex != 0 {
+		t.Errorf("next match did not wrap to 0: %d", v.readerMatchIndex)
+	}
+	v.applyReaderSearch("")
+	if v.readerQuery != "" || len(v.readerMatches) != 0 {
+		t.Errorf("empty search did not clear: query=%q matches=%v", v.readerQuery, v.readerMatches)
+	}
+	v.applyReaderSearch("needle")
+	v.ExitThread()
+	if v.readerQuery != "" || len(v.readerMatches) != 0 {
+		t.Errorf("thread exit did not clear search: query=%q matches=%v", v.readerQuery, v.readerMatches)
+	}
+}
+
+func TestMailViewReaderSearchEscapeKeepsActiveQuery(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicName = "Quarterly planning"
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Alice"}, Body: htmlutil.ToMarkdown("<p>planning</p>")}}
+	v.rebuildTopicContent()
+	v.applyReaderSearch("planning")
+
+	v.HandleContentKey(keyPress("/"))
+	form := modalOf[*readerSearchForm](v)
+	if form == nil {
+		t.Fatal("/ did not open reader search")
+	}
+	form.input.SetValue("replacement")
+	v.HandleContentKey(keyPress("esc"))
+	if v.readerQuery != "planning" {
+		t.Errorf("escape replaced active query with %q", v.readerQuery)
+	}
+}
+
+func TestMailViewReaderStatus(t *testing.T) {
+	v := newMailView(testVC())
+	v.inThread = true
+	v.topicViewport.SetHeight(5)
+	v.topicContent = strings.Repeat("line\n", 20)
+	v.topicViewport.SetContent(v.topicContent)
+
+	if got := v.Status(); got != "Top" {
+		t.Errorf("status at top = %q", got)
+	}
+	v.topicViewport.ScrollDown(3)
+	if got := v.Status(); !strings.HasSuffix(got, "%") {
+		t.Errorf("status in middle = %q", got)
+	}
+	v.topicViewport.GotoBottom()
+	if got := v.Status(); got != "Bot" {
+		t.Errorf("status at bottom = %q", got)
+	}
+	v.readerQuery = "return request"
+	v.readerMatches = []readerMatch{{line: 2}, {line: 4}, {line: 8}}
+	v.readerMatchIndex = 1
+	if got := v.Status(); !strings.Contains(got, "match 2/3 · search: return request") {
+		t.Errorf("search status = %q", got)
+	}
+	v.vc.width = 20
+	v.readerQuery = "request\x1b[31m\nsecond line"
+	if got := v.Status(); strings.ContainsAny(stripANSI(got), "\n\r") || strings.Contains(got, "\x1b") || lipgloss.Width(got) > v.vc.width {
+		t.Errorf("search status did not sanitize and bound the query: %q", got)
+	}
+	v.readerMatches = nil
+	if got := v.Status(); !strings.Contains(got, "match 0/0") {
+		t.Errorf("no-match status = %q", got)
 	}
 }
 
