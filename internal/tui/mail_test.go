@@ -3437,8 +3437,8 @@ func TestMailViewLabelsTabAndPicker(t *testing.T) {
 	v := mailWithLabels()
 
 	items, selected, _, _ := v.SubnavItems()
-	if last := items[len(items)-1]; last.label != "Labels" || last.shortcut != "L" {
-		t.Fatalf("the last tab should be Labels with the L shortcut: %+v", items)
+	if last := items[len(items)-1]; last.label != "Labels" || last.shortcut != "7" {
+		t.Fatalf("the last tab should be Labels with the 7 shortcut: %+v", items)
 	}
 	if len(items) != len(testBoxes())+2 {
 		t.Errorf("labels should not appear as their own tabs: %+v", items)
@@ -3501,15 +3501,15 @@ func TestMailViewLabelsTabAndPicker(t *testing.T) {
 
 	// Shift+L opens the picker from anywhere in the mail section.
 	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd == nil || labelsModal(v) == nil {
-		t.Error("the L shortcut should open the Labels picker")
+		t.Error("the label-navigation action should open the Labels picker")
 	}
 	if cmd := v.handleNavigationAction(tuikeymap.ActionMailLabels); cmd != nil {
 		t.Error("the L shortcut should be inert while the picker is open")
 	}
 	items, _, _, _ = v.SubnavItems()
 	labelsTab := items[len(items)-1]
-	if labelsTab.label != "Labels" || labelsTab.shortcut != "L" {
-		t.Errorf("Labels tab = %+v, want the L shortcut on it", labelsTab)
+	if labelsTab.label != "Labels" || labelsTab.shortcut != "7" {
+		t.Errorf("Labels tab = %+v, want the 7 shortcut on it", labelsTab)
 	}
 }
 

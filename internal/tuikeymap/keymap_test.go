@@ -28,6 +28,18 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 	if got := keys.Primary(ActionMailListCollections); got != "Y" {
 		t.Errorf("collection membership primary = %q, want Y", got)
 	}
+	if got := keys.Primary(ActionMailListLimit); got != "l" {
+		t.Errorf("local limit primary = %q, want l", got)
+	}
+	if got := keys.Primary(ActionMailListSelectAll); got != "L" {
+		t.Errorf("select-all primary = %q, want L", got)
+	}
+	if got := keys.Primary(ActionMailLabels); got != "7" {
+		t.Errorf("label navigation primary = %q, want 7", got)
+	}
+	if got := keys.Keys(ActionMailListClearLimit); len(got) != 0 {
+		t.Errorf("clear limit defaults = %v, want unbound", got)
+	}
 }
 
 func TestOverrideReplacesDefaults(t *testing.T) {
@@ -169,6 +181,12 @@ func TestActionLookupRespectsContext(t *testing.T) {
 	}
 	if got := keys.Action(ContextMailList, ";"); got != ActionMailListJump {
 		t.Errorf("; in mail.list = %q, want jump", got)
+	}
+	if got := keys.Action(ContextMailList, "l"); got != ActionMailListLimit {
+		t.Errorf("l in mail.list = %q, want limit", got)
+	}
+	if got := keys.Action(ContextMailList, "L"); got != ActionMailListSelectAll {
+		t.Errorf("L in mail.list = %q, want select all", got)
 	}
 	if got := keys.Action(ContextMailReader, "space"); got != ActionMailReaderPageDown {
 		t.Errorf("space in mail.reader = %q, want page down", got)

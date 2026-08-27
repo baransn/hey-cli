@@ -97,6 +97,9 @@ const (
 	ActionMailListGotoTop          = "mail.list.goto_top"
 	ActionMailListGotoLoadedBottom = "mail.list.goto_loaded_bottom"
 	ActionMailListJump             = "mail.list.jump"
+	ActionMailListLimit            = "mail.list.limit"
+	ActionMailListClearLimit       = "mail.list.clear_limit"
+	ActionMailListSelectAll        = "mail.list.select_all"
 	ActionMailListOpen             = "mail.list.open"
 	ActionMailListSearch           = "mail.list.search"
 	ActionMailListCompose          = "mail.list.compose"
@@ -398,7 +401,7 @@ var actions = []Action{
 	{Name: ActionMailBoxSetAside, Context: ContextMailNav, Description: "Set Aside", Defaults: []string{"5"}},
 	{Name: ActionMailBoxBubbleUp, Context: ContextMailNav, Description: "Bubble Up", Defaults: []string{"6"}},
 	{Name: ActionMailPreviouslySeen, Context: ContextMailNav, Description: "Previously Seen", Defaults: []string{"9"}},
-	{Name: ActionMailLabels, Context: ContextMailNav, Description: "labels", Defaults: []string{"L"}},
+	{Name: ActionMailLabels, Context: ContextMailNav, Description: "labels", Defaults: []string{"7"}},
 	{Name: ActionMailCollections, Context: ContextMailNav, Description: "collections", Defaults: []string{"K"}},
 
 	{Name: ActionMailListNext, Context: ContextMailList, Description: "next", Defaults: []string{"j", "down"}},
@@ -410,6 +413,9 @@ var actions = []Action{
 	{Name: ActionMailListGotoTop, Context: ContextMailList, Description: "go to top", Defaults: []string{"g"}},
 	{Name: ActionMailListGotoLoadedBottom, Context: ContextMailList, Description: "go to loaded bottom", Defaults: []string{"G"}},
 	{Name: ActionMailListJump, Context: ContextMailList, Description: "jump to index", Defaults: []string{";"}},
+	{Name: ActionMailListLimit, Context: ContextMailList, Description: "limit loaded mail", Defaults: []string{"l"}},
+	{Name: ActionMailListClearLimit, Context: ContextMailList, Description: "clear limit", Defaults: []string{}},
+	{Name: ActionMailListSelectAll, Context: ContextMailList, Description: "select all limited mail", Defaults: []string{"L"}},
 	{Name: ActionMailListOpen, Context: ContextMailList, Description: "open", Defaults: []string{"enter"}},
 	{Name: ActionMailListSearch, Context: ContextMailList, Description: "search", Defaults: []string{"/"}},
 	{Name: ActionMailListCompose, Context: ContextMailList, Description: "compose", Defaults: []string{"c"}},

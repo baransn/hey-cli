@@ -313,11 +313,12 @@ type mailView struct {
 	readerMatches    []readerMatch
 	readerMatchIndex int
 
-	modal                  modal       // the form or picker over the list, and the only one there can be
-	jump                   listJump    // the bounded index fetch, which captures input until it lands or stops
-	jumpStatus             string      // compact outcome kept in the list status until the next key
-	jumpStatusTarget       int         // requested index retained while that outcome is shown
-	cover                  coverPreset // the session's cover; HEY does not serve one to read
+	modal                  modal                          // the form or picker over the list, and the only one there can be
+	jump                   listJump                       // the bounded index fetch, which captures input until it lands or stops
+	jumpStatus             string                         // compact outcome kept in the list status until the next key
+	jumpStatusTarget       int                            // requested index retained while that outcome is shown
+	listStates             map[listStateKey]listViewState // session-only limit and cursor state per source/search
+	cover                  coverPreset                    // the session's cover; HEY does not serve one to read
 	searchList             contentList
 	searchActive           bool
 	searchQuery            string
@@ -440,7 +441,11 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		} else {
 			v.postingList.setCover(coverNone)
 		}
-		v.postingList.setPostings(msg.postings)
+		if source := v.currentSource(); source != nil {
+			v.replaceListFromState(&v.postingList, sourceListStateKey(*source), msg.postings)
+		} else {
+			v.postingList.setPostings(msg.postings)
+		}
 		v.postingPaging.read(postingIDs(msg.postings), msg.nextPage)
 		return v.loadMorePostings(), true
 
@@ -478,7 +483,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		if msg.requestID != v.liveRequestID || msg.boxID != v.currentBoxID() || msg.sourceKind != v.currentSourceKind() {
 			return nil, true
 		}
-		if v.jump.active || v.listJumpOpen() {
+		if v.jump.active || v.listJumpOpen() || v.listLimitOpen() {
 			v.liveRefreshDue = true
 			return refreshMailLaterCmd(msg.boxID, liveRetryDelay), true
 		}
@@ -498,7 +503,7 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 		v.searchQuery = msg.query
 		v.searchNextPage = msg.nextPage
 		v.searchLoadingMore = false
-		v.searchList.setPostings(msg.postings)
+		v.replaceListFromState(&v.searchList, searchListStateKey(msg.query), msg.postings)
 		return v.loadMoreSearchResults(), true
 
 	case searchResultsAppendedMsg:
@@ -1176,6 +1181,8 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailListGotoTop,
 			tuikeymap.ActionMailListGotoLoadedBottom,
 			tuikeymap.ActionMailListJump,
+			tuikeymap.ActionMailListLimit,
+			tuikeymap.ActionMailListClearLimit,
 		))
 	}
 	if v.bundleActive {
@@ -1220,6 +1227,8 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailListGotoTop,
 			tuikeymap.ActionMailListGotoLoadedBottom,
 			tuikeymap.ActionMailListJump,
+			tuikeymap.ActionMailListLimit,
+			tuikeymap.ActionMailListClearLimit,
 			tuikeymap.ActionMailScreener,
 			tuikeymap.ActionMailListCompose,
 		}, actions...)
@@ -1236,6 +1245,9 @@ func (v *mailView) HelpBindings() []helpBinding {
 	if v.lastBulkReplyID != 0 {
 		actions = append(actions, tuikeymap.ActionMailListUndo)
 	}
+	if v.showsImbox() && v.postingList.limit.active() {
+		actions = append(actions, tuikeymap.ActionMailListSelectAll)
+	}
 	bindingDesc := map[string]string{
 		tuikeymap.ActionMailListLabels:      "labels",
 		tuikeymap.ActionMailListCollections: "collections",
@@ -1249,6 +1261,9 @@ func (v *mailView) HelpBindings() []helpBinding {
 	}
 	if v.postingList.coverPeeked {
 		bindingDesc[tuikeymap.ActionMailListPeekCover] = "cover"
+	}
+	if v.postingList.allVisibleSelected() {
+		bindingDesc[tuikeymap.ActionMailListSelectAll] = "clear selection"
 	}
 	return modifiersLast(v.helpBindingsWith(bindingDesc, actions...))
 }
@@ -1531,15 +1546,15 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.searchList.moveUp()
 		case tuikeymap.ActionMailListNext:
 			v.searchList.moveDown()
-			return v.loadMoreSearchResults()
+			return v.loadMoreSearchResultsAfterNavigation()
 		case tuikeymap.ActionMailListPageDown:
 			v.searchList.pageDown()
-			return v.loadMoreSearchResults()
+			return v.loadMoreSearchResultsAfterNavigation()
 		case tuikeymap.ActionMailListPageUp:
 			v.searchList.pageUp()
 		case tuikeymap.ActionMailListHalfPageDown:
 			v.searchList.halfPageDown()
-			return v.loadMoreSearchResults()
+			return v.loadMoreSearchResultsAfterNavigation()
 		case tuikeymap.ActionMailListHalfPageUp:
 			v.searchList.halfPageUp()
 		case tuikeymap.ActionMailListGotoTop:
@@ -1549,6 +1564,10 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 			return v.loadLoadedBottomPage(true)
 		case tuikeymap.ActionMailListJump:
 			return v.openListJump()
+		case tuikeymap.ActionMailListLimit:
+			return v.openListLimit()
+		case tuikeymap.ActionMailListClearLimit:
+			v.setCurrentLimit(listLimit{})
 		case tuikeymap.ActionMailListOpen:
 			return v.openSelected()
 		case tuikeymap.ActionMailListSearch:
@@ -1602,15 +1621,15 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		v.postingList.moveUp()
 	case tuikeymap.ActionMailListNext:
 		v.postingList.moveDown()
-		return v.loadMorePostings()
+		return v.loadMorePostingsAfterNavigation()
 	case tuikeymap.ActionMailListPageDown:
 		v.postingList.pageDown()
-		return v.loadMorePostings()
+		return v.loadMorePostingsAfterNavigation()
 	case tuikeymap.ActionMailListPageUp:
 		v.postingList.pageUp()
 	case tuikeymap.ActionMailListHalfPageDown:
 		v.postingList.halfPageDown()
-		return v.loadMorePostings()
+		return v.loadMorePostingsAfterNavigation()
 	case tuikeymap.ActionMailListHalfPageUp:
 		v.postingList.halfPageUp()
 	case tuikeymap.ActionMailListGotoTop:
@@ -1620,6 +1639,10 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.loadLoadedBottomPage(false)
 	case tuikeymap.ActionMailListJump:
 		return v.openListJump()
+	case tuikeymap.ActionMailListLimit:
+		return v.openListLimit()
+	case tuikeymap.ActionMailListClearLimit:
+		v.setCurrentLimit(listLimit{})
 	case tuikeymap.ActionMailListOpen:
 		return v.openSelected()
 	case tuikeymap.ActionMailListSearch:
@@ -1628,6 +1651,10 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.startCompose()
 	case tuikeymap.ActionMailListSelect:
 		v.postingList.toggleSelected()
+	case tuikeymap.ActionMailListSelectAll:
+		if v.showsImbox() && v.postingList.limit.active() {
+			v.postingList.toggleAllVisible()
+		}
 	case tuikeymap.ActionMailListBulkReply:
 		return v.startBulkReply()
 	case tuikeymap.ActionMailListUndo:
@@ -1653,6 +1680,9 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) tea.Cmd {
 func (v *mailView) CommandLine() string {
 	if form := modalOf[*listJumpForm](v); form != nil {
 		return form.statusLine(v.vc.width, v.liveRefreshDue)
+	}
+	if form := modalOf[*listLimitForm](v); form != nil {
+		return form.commandLine(v.vc.width, v.liveRefreshDue)
 	}
 	if v.jump.active {
 		return v.Status()
@@ -1705,7 +1735,14 @@ func (v *mailView) Status() string {
 		}
 		status += " · " + v.jumpStatus
 	}
-	if (v.jump.active || v.listJumpOpen()) && v.liveRefreshDue {
+	if selected := list.selectedCount(); selected > 0 {
+		status += fmt.Sprintf(" · %d selected", selected)
+	}
+	if list.limit.active() {
+		query := terminal.SanitizeLine(strings.TrimSpace(list.limit.query))
+		status += fmt.Sprintf(" · limit %s: %s · %d loaded", list.limit.field, query, len(list.postings))
+	}
+	if (v.jump.active || v.listJumpOpen() || v.listLimitOpen()) && v.liveRefreshDue {
 		status += " · updates waiting"
 	}
 	return truncateToWidth(status, max(v.vc.width, 1))
@@ -1754,6 +1791,9 @@ func (v *mailView) ExitThread() {
 }
 
 func (v *mailView) clearSearch() {
+	if v.searchActive {
+		v.saveCurrentListState()
+	}
 	if v.jump.active && v.jump.search {
 		v.cancelJump()
 	}
@@ -1906,6 +1946,7 @@ func (v *mailView) handleNavigationAction(action string) tea.Cmd {
 }
 
 func (v *mailView) returnToImbox() tea.Cmd {
+	v.saveCurrentListState()
 	for index, source := range v.boxes {
 		if source.BoxKind != hey.BoxKindImbox {
 			continue
@@ -1914,8 +1955,8 @@ func (v *mailView) returnToImbox() tea.Cmd {
 		v.clearSearch()
 		v.requests.cancel()
 		v.notice = ""
-		v.postingList.setPostings(nil)
 		v.boxIndex = index
+		v.resetListForState(&v.postingList, sourceListStateKey(source))
 		return v.requestPostings(source)
 	}
 	v.notice = "Could not find Imbox"
@@ -1935,6 +1976,7 @@ func (v *mailView) switchBox(index int) tea.Cmd {
 		}
 		return nil
 	}
+	v.saveCurrentListState()
 	v.inThread = false
 	v.threadNotice = ""
 	v.clearSearch()
@@ -1942,8 +1984,8 @@ func (v *mailView) switchBox(index int) tea.Cmd {
 	v.clearSeen()
 	v.requests.cancel()
 	v.notice = ""
-	v.postingList.setPostings(nil)
 	v.boxIndex = index
+	v.resetListForState(&v.postingList, sourceListStateKey(v.boxes[index]))
 	return v.requestPostings(v.boxes[index])
 }
 
@@ -2019,6 +2061,7 @@ func sourceIndex(sources []mail.Source, id int64, kind mail.Kind) int {
 }
 
 func (v *mailView) applySources(sources []mail.Source) tea.Cmd {
+	v.saveCurrentListState()
 	currentID, currentKind := v.currentSourceIdentity()
 	v.boxes = orderBoxes(sources)
 	v.requests.loading = false
@@ -2026,6 +2069,7 @@ func (v *mailView) applySources(sources []mail.Source) tea.Cmd {
 		return nil
 	}
 	v.boxIndex = sourceIndex(v.boxes, currentID, currentKind)
+	v.resetListForState(&v.postingList, sourceListStateKey(v.boxes[v.boxIndex]))
 	return v.requestPostings(v.boxes[v.boxIndex])
 }
 
@@ -2048,6 +2092,7 @@ func (v *mailView) acceptsPostingsLoaded(msg postingsLoadedMsg) bool {
 // downwards from it, so a read the user asked for is also what puts the list back to the
 // depth it opens at.
 func (v *mailView) requestPostings(source mail.Source) tea.Cmd {
+	v.saveCurrentListState()
 	if v.jump.active {
 		v.cancelJump()
 	}
@@ -2064,11 +2109,26 @@ func (v *mailView) requestPostings(source mail.Source) tea.Cmd {
 // lane and on the view's own context: the reader is still looking at what is there, so this
 // must not cancel or be cancelled by the read they are waiting on.
 func (v *mailView) loadMorePostings() tea.Cmd {
+	return v.loadMorePostingsFrom(false)
+}
+
+func (v *mailView) loadMorePostingsAfterNavigation() tea.Cmd {
+	return v.loadMorePostingsFrom(true)
+}
+
+func (v *mailView) loadMorePostingsFrom(cursorDriven bool) tea.Cmd {
 	source := v.currentSource()
 	if v.jump.active || source == nil || v.postingPaging.loading || !v.postingPaging.hasMore() {
 		return nil
 	}
-	if v.postingList.hasRowsBelow() && len(v.postingList.postings)-v.postingList.cursor > loadMoreThreshold {
+	if v.listLimitOpen() && !cursorDriven {
+		return nil
+	}
+	if v.postingList.limit.active() {
+		if !cursorDriven || v.postingList.cursor < v.postingList.visibleCount()-loadMoreThreshold {
+			return nil
+		}
+	} else if v.postingList.hasRowsBelow() && len(v.postingList.postings)-v.postingList.cursor > loadMoreThreshold {
 		return nil
 	}
 
@@ -2194,6 +2254,7 @@ func (v *mailView) startSearch() tea.Cmd {
 // requestSearch runs a search from its first page. Results grow downwards from there, the
 // same way a box does.
 func (v *mailView) requestSearch(query string) tea.Cmd {
+	v.saveCurrentListState()
 	if v.jump.active {
 		v.cancelJump()
 	}
@@ -2209,10 +2270,25 @@ func (v *mailView) requestSearch(query string) tea.Cmd {
 // loadMoreSearchResults reads the page of matches below the ones the reader has scrolled
 // to, or below results they can already see the end of.
 func (v *mailView) loadMoreSearchResults() tea.Cmd {
+	return v.loadMoreSearchResultsFrom(false)
+}
+
+func (v *mailView) loadMoreSearchResultsAfterNavigation() tea.Cmd {
+	return v.loadMoreSearchResultsFrom(true)
+}
+
+func (v *mailView) loadMoreSearchResultsFrom(cursorDriven bool) tea.Cmd {
 	if v.jump.active || !v.searchActive || v.searchLoadingMore || v.searchNextPage == 0 {
 		return nil
 	}
-	if v.searchList.hasRowsBelow() && len(v.searchList.postings)-v.searchList.cursor > loadMoreThreshold {
+	if v.listLimitOpen() && !cursorDriven {
+		return nil
+	}
+	if v.searchList.limit.active() {
+		if !cursorDriven || v.searchList.cursor < v.searchList.visibleCount()-loadMoreThreshold {
+			return nil
+		}
+	} else if v.searchList.hasRowsBelow() && len(v.searchList.postings)-v.searchList.cursor > loadMoreThreshold {
 		return nil
 	}
 
@@ -2317,18 +2393,15 @@ func (v *mailView) removePostingAt(rawIndex int) {
 	if rawIndex < 0 || rawIndex >= len(v.postingList.postings) {
 		return
 	}
+	fallback := v.postingList.cursor
 	selectedID := int64(0)
 	if selected := v.postingList.selectedPosting(); selected != nil {
 		selectedID = selected.ID
 	}
 	v.postingList.postings = append(v.postingList.postings[:rawIndex], v.postingList.postings[rawIndex+1:]...)
-	for remainingRawIndex := range v.postingList.postings {
-		if v.postingList.postings[remainingRawIndex].ID == selectedID {
-			v.postingList.cursor = v.postingList.visiblePositionForRaw(remainingRawIndex)
-			break
-		}
-	}
-	v.postingList.settleCover()
+	v.postingList.rebuildProjection(selectedID, selectedID != 0, fallback)
+	v.postingList.keepSelected()
+	v.postingList.dropCoveredSelection()
 }
 
 func (v *mailView) moveAttachmentCursor(delta int) {
@@ -2775,6 +2848,10 @@ func (v *mailView) doCollectionAction(label string, postingID, topicID int64, co
 	}
 }
 
+func (v *mailView) updatePostingCollection(index int, collection mail.Collection, added bool) {
+	updatePostingCollection(&v.postingList, index, collection, added)
+}
+
 func updatePostingCollection(list *contentList, index int, collection mail.Collection, added bool) {
 	memberships := list.postings[index].Collections
 	for i, membership := range memberships {
@@ -2783,11 +2860,13 @@ func updatePostingCollection(list *contentList, index int, collection mail.Colle
 		}
 		if !added {
 			list.postings[index].Collections = append(memberships[:i], memberships[i+1:]...)
+			list.rebuildProjectionPreservingCursor()
 		}
 		return
 	}
 	if added {
 		list.postings[index].Collections = append(memberships, collection)
+		list.rebuildProjectionPreservingCursor()
 	}
 }
 

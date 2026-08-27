@@ -92,7 +92,9 @@ const noSelection = -1
 
 // contentList renders a scrollable list of postings with a cursor.
 type contentList struct {
-	postings      []mail.Posting
+	postings      []mail.Posting // authoritative loaded rows
+	visibleRaw    []int          // visible position to postings index
+	limit         listLimit
 	cursor        int
 	scrollOff     int
 	width         int
@@ -125,8 +127,8 @@ func (c *contentList) toggleCoverPeek() {
 // them under it, leaving a cursor on a row nobody can see and a bulk action
 // aimed at threads the reader thinks are put away.
 func (c *contentList) settleCover() {
+	c.rebuildProjectionPreservingCursor()
 	c.dropCoveredSelection()
-	c.clampCursor()
 }
 
 // removeAt takes a posting the list is finished with out of it, keeping the cursor on
@@ -135,11 +137,7 @@ func (c *contentList) removeAt(index int) {
 	if index < 0 || index >= len(c.postings) {
 		return
 	}
-	c.postings = append(c.postings[:index], c.postings[index+1:]...)
-	if c.cursor > index {
-		c.cursor--
-	}
-	c.settleCover()
+	c.removeIDs([]int64{c.postings[index].ID})
 }
 
 // coveredFrom is the index of the first Previously Seen posting while the cover
@@ -157,14 +155,10 @@ func (c *contentList) coveredFrom() int {
 	return -1
 }
 
-// visibleCount is how many postings the reader can move through and act on. It is the
-// projection the cursor and displayed indices use; Phase 4 can filter it without making
-// callers reason about the backing postings slice.
+// visibleCount is how many postings the reader can move through and act on after both the
+// local limit and the Imbox cover have projected the authoritative backing list.
 func (c *contentList) visibleCount() int {
-	if from := c.coveredFrom(); from >= 0 {
-		return from
-	}
-	return len(c.postings)
+	return len(c.visibleRaw)
 }
 
 // itemCount is kept as the cover vocabulary used by its tests. Navigation should use the
@@ -177,14 +171,16 @@ func (c *contentList) rawIndexForVisible(position int) int {
 	if position < 0 || position >= c.visibleCount() {
 		return -1
 	}
-	return position
+	return c.visibleRaw[position]
 }
 
 func (c *contentList) visiblePositionForRaw(rawIndex int) int {
-	if rawIndex < 0 || rawIndex >= c.visibleCount() {
-		return -1
+	for position, projectedRawIndex := range c.visibleRaw {
+		if projectedRawIndex == rawIndex {
+			return position
+		}
 	}
-	return rawIndex
+	return -1
 }
 
 func (c *contentList) visiblePosting(position int) *mail.Posting {
@@ -206,15 +202,95 @@ func (c *contentList) moveToVisible(position int) {
 }
 
 func (c *contentList) dropCoveredSelection() {
-	count := c.visibleCount()
+	from := c.coveredFrom()
+	if from < 0 {
+		return
+	}
 	for id := range c.selected {
-		for i := count; i < len(c.postings); i++ {
-			if c.postings[i].ID == id {
+		for rawIndex := from; rawIndex < len(c.postings); rawIndex++ {
+			if c.postings[rawIndex].ID == id {
 				delete(c.selected, id)
 				break
 			}
 		}
 	}
+}
+
+func (c *contentList) projectedRawIndexes() []int {
+	coveredFrom := c.coveredFrom()
+	projected := make([]int, 0, len(c.postings))
+	for rawIndex := range c.postings {
+		if coveredFrom >= 0 && rawIndex >= coveredFrom {
+			break
+		}
+		if c.limit.matches(c.postings[rawIndex]) {
+			projected = append(projected, rawIndex)
+		}
+	}
+	return projected
+}
+
+func (c *contentList) rebuildProjectionPreservingCursor() {
+	fallback := c.cursor
+	cursorID := int64(0)
+	hasCursor := false
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
+		hasCursor = true
+	}
+	c.rebuildProjection(cursorID, hasCursor, fallback)
+}
+
+func (c *contentList) rebuildProjection(cursorID int64, hasCursor bool, fallback int) {
+	c.visibleRaw = c.projectedRawIndexes()
+	if len(c.visibleRaw) == 0 {
+		c.cursor = noSelection
+		c.scrollOff = 0
+		return
+	}
+	c.cursor = min(max(fallback, 0), len(c.visibleRaw)-1)
+	if hasCursor {
+		cursorRawIndex := -1
+		for rawIndex := range c.postings {
+			if c.postings[rawIndex].ID == cursorID {
+				cursorRawIndex = rawIndex
+				break
+			}
+		}
+		if position := c.visiblePositionForRaw(cursorRawIndex); position >= 0 {
+			c.cursor = position
+		} else if cursorRawIndex >= 0 {
+			bestDistance := len(c.postings) + 1
+			for position, rawIndex := range c.visibleRaw {
+				distance := rawIndex - cursorRawIndex
+				if distance < 0 {
+					distance = -distance
+				}
+				if distance <= bestDistance {
+					c.cursor = position
+					bestDistance = distance
+				}
+			}
+		}
+	}
+	c.scrollOff = min(max(c.scrollOff, 0), len(c.visibleRaw)-1)
+	c.ensureVisible()
+}
+
+func (c *contentList) setLimit(limit listLimit) {
+	fallback := c.cursor
+	cursorID := int64(0)
+	hasCursor := false
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
+		hasCursor = true
+	}
+	c.limit = limit.normalized()
+	c.rebuildProjection(cursorID, hasCursor, fallback)
+}
+
+func (c *contentList) restoreCursor(postingID int64, fallback int) {
+	c.rebuildProjection(postingID, postingID != 0, fallback)
 }
 
 // clampCursor keeps the cursor on a row the reader can reach. With everything under the
@@ -240,6 +316,7 @@ func (c *contentList) setPostings(postings []mail.Posting) {
 	c.cursor = 0
 	c.scrollOff = 0
 	c.clearSelected()
+	c.visibleRaw = c.projectedRawIndexes()
 	c.clampCursor()
 }
 
@@ -295,19 +372,11 @@ func (c *contentList) keepPlaceIn(postings []mail.Posting) {
 		cursorID = posting.ID
 	}
 
+	fallback := c.cursor
 	c.postings = postings
-	c.cursor = 0
-	for rawIndex := range c.postings {
-		if c.postings[rawIndex].ID == cursorID {
-			if position := c.visiblePositionForRaw(rawIndex); position >= 0 {
-				c.cursor = position
-			}
-			break
-		}
-	}
+	c.rebuildProjection(cursorID, cursorID != 0, fallback)
 	c.keepSelected()
-	c.scrollOff = min(c.scrollOff, max(len(c.postings)-1, 0))
-	c.settleCover()
+	c.dropCoveredSelection()
 }
 
 // keepSelected drops the postings that are no longer in the list from the selection.
@@ -388,13 +457,15 @@ func (c *contentList) markUnseen(index int) {
 	c.postings[index].Seen = false
 	c.postings[index].BubbledUp = false
 	if c.hideSeenState {
+		c.rebuildProjectionPreservingCursor()
 		return
 	}
 
-	var cursorID int64
-	if p := c.selectedPosting(); p != nil {
-		cursorID = p.ID
+	cursorID := int64(0)
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
 	}
+	fallback := c.cursor
 	posting := c.postings[index]
 	c.postings = append(c.postings[:index], c.postings[index+1:]...)
 	insertAt := 0
@@ -404,13 +475,32 @@ func (c *contentList) markUnseen(index int) {
 	c.postings = append(c.postings, mail.Posting{})
 	copy(c.postings[insertAt+1:], c.postings[insertAt:])
 	c.postings[insertAt] = posting
-	for i := range c.postings {
-		if c.postings[i].ID == cursorID {
-			c.cursor = i
-			break
-		}
+	c.rebuildProjection(cursorID, cursorID != 0, fallback)
+	c.dropCoveredSelection()
+}
+
+func (c *contentList) markSeenIDs(ids []int64) {
+	marked := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		marked[id] = struct{}{}
 	}
-	c.settleCover()
+	cursorID := int64(0)
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
+	}
+	fallback := c.cursor
+	for rawIndex := range c.postings {
+		if _, ok := marked[c.postings[rawIndex].ID]; !ok {
+			continue
+		}
+		c.postings[rawIndex].Seen = true
+		c.postings[rawIndex].BubbledUp = false
+	}
+	if !c.hideSeenState {
+		c.postings = partitionSections(c.postings)
+	}
+	c.rebuildProjection(cursorID, cursorID != 0, fallback)
+	c.dropCoveredSelection()
 }
 
 func (c *contentList) removeIDs(ids []int64) {
@@ -418,12 +508,21 @@ func (c *contentList) removeIDs(ids []int64) {
 	for _, id := range ids {
 		removed[id] = struct{}{}
 	}
-	for index := len(c.postings) - 1; index >= 0; index-- {
-		if _, remove := removed[c.postings[index].ID]; remove {
-			c.removeAt(index)
+	cursorID := int64(0)
+	if posting := c.selectedPosting(); posting != nil {
+		cursorID = posting.ID
+	}
+	fallback := c.cursor
+	kept := make([]mail.Posting, 0, len(c.postings))
+	for _, posting := range c.postings {
+		if _, remove := removed[posting.ID]; !remove {
+			kept = append(kept, posting)
 		}
 	}
+	c.postings = kept
+	c.rebuildProjection(cursorID, cursorID != 0, fallback)
 	c.keepSelected()
+	c.dropCoveredSelection()
 }
 
 func (c *contentList) setMutedIDs(ids []int64, muted bool) {
@@ -438,22 +537,6 @@ func (c *contentList) setMutedIDs(ids []int64, muted bool) {
 	}
 }
 
-func (c *contentList) markSeenIDs(ids []int64) {
-	marked := make(map[int64]struct{}, len(ids))
-	for _, id := range ids {
-		marked[id] = struct{}{}
-	}
-	for index := range c.postings {
-		if _, ok := marked[c.postings[index].ID]; !ok {
-			continue
-		}
-		c.postings[index].Seen = true
-		c.postings[index].BubbledUp = false
-	}
-	c.resort()
-	c.keepSelected()
-}
-
 // resort re-partitions the list after a posting changes its seen state and
 // keeps the cursor on the same posting.
 func (c *contentList) resort() {
@@ -464,16 +547,10 @@ func (c *contentList) resort() {
 	if p := c.selectedPosting(); p != nil {
 		id = p.ID
 	}
+	fallback := c.cursor
 	c.postings = partitionSections(c.postings)
-	for rawIndex := range c.postings {
-		if c.postings[rawIndex].ID == id {
-			if position := c.visiblePositionForRaw(rawIndex); position >= 0 {
-				c.cursor = position
-			}
-			break
-		}
-	}
-	c.settleCover()
+	c.rebuildProjection(id, id != 0, fallback)
+	c.dropCoveredSelection()
 }
 
 func (c *contentList) setSize(w, h int) {
@@ -737,12 +814,48 @@ func (c *contentList) toggleSelected() bool {
 	return true
 }
 
-// selectedIDs is what a bulk action aims at: the selected postings the reader can reach.
-// A thread that went under the cover between the selection and the action goes with it.
+// toggleAllVisible deliberately replaces rather than extends the selection. The first L
+// makes the operation exactly the limited projection, excluding hidden rows and any old
+// hidden selection; a second L on that exact set clears it.
+func (c *contentList) allVisibleSelected() bool {
+	if c.visibleCount() == 0 || len(c.selected) != c.visibleCount() {
+		return false
+	}
+	for position := range c.visibleCount() {
+		if _, ok := c.selected[c.visiblePosting(position).ID]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *contentList) toggleAllVisible() bool {
+	if c.allVisibleSelected() {
+		c.clearSelected()
+		return false
+	}
+	selected := make(map[int64]struct{}, c.visibleCount())
+	for position := range c.visibleCount() {
+		selected[c.visiblePosting(position).ID] = struct{}{}
+	}
+	c.selected = selected
+	return len(selected) > 0
+}
+
+func (c *contentList) selectedCount() int {
+	return len(c.selectedIDs())
+}
+
+// selectedIDs is what a bulk action aims at. A local limit only hides a selected posting,
+// so it remains in the action; a thread that went under the cover is deliberately dropped.
 func (c *contentList) selectedIDs() []int64 {
 	ids := make([]int64, 0, len(c.selected))
-	for position := range c.visibleCount() {
-		posting := c.visiblePosting(position)
+	end := len(c.postings)
+	if coveredFrom := c.coveredFrom(); coveredFrom >= 0 {
+		end = coveredFrom
+	}
+	for rawIndex := range end {
+		posting := c.postings[rawIndex]
 		if _, exists := c.selected[posting.ID]; exists {
 			ids = append(ids, posting.ID)
 		}
@@ -766,6 +879,9 @@ func (c *contentList) showsIndices() bool {
 func (c *contentList) view() string {
 	if len(c.postings) == 0 {
 		return styleMuted.Render("  (empty)")
+	}
+	if c.limit.active() && c.visibleCount() == 0 {
+		return styleMuted.Render("  (no loaded messages match limit)")
 	}
 
 	var b strings.Builder
