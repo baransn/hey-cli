@@ -10,6 +10,85 @@ Phases 1 and 2 are committed. The action registry, dynamic help, and shared stat
 
 Give every mail list a Mutt-like indexed navigation model with visible row numbers, standard movement, loaded-top/bottom commands, paging, and a bounded jump prompt that understands cursor pagination.
 
+## Completion and handoff
+
+**Phase 3 is complete, manually accepted, and committed.** The operator tested indexed navigation and bounded jumps in the TUI and reported that the final result looks good. During the checkpoint, the jump input was moved from a view-replacing modal to a Mutt/Vim-style command line at the bottom of the unchanged list, and list geometry was corrected so paging into a newly fetched page cannot leave the cursor below the visible screen.
+
+Implementation commit:
+
+```text
+bcd5cae Add indexed navigation to TUI mail lists
+```
+
+The commit is on `feature/tui-keybindings-navigation` after the Phase 2 handoff commit `56c2f1f`.
+
+### What landed
+
+- Configurable Mutt-like list actions for row, page, half-page, top, loaded-bottom, jump, and open navigation across boxes, labels, collections, and server-search results.
+- One-based visible indices with a projection-oriented `contentList` API, cover-aware numbering, growing column width, and automatic hiding below 48 columns.
+- A stable `current/visible-total` list status, including page loading, bounded-jump progress/outcomes, and deferred-live-update state.
+- Rendered-row-aware full- and half-page movement that accounts for section headings and two-row postings.
+- `G` movement to the loaded bottom with exactly one page adopted or requested per press, preserving the old bottom posting when that page arrives.
+- A positive-decimal `;` jump command line. It lands on loaded rows immediately, sequentially reads up to ten cursor or numbered search pages, detects true end, can resume after the cap, and cancels active requests on hardwired Escape.
+- Separate page-request reasons and cancellation handles so automatic growth, `G`, and jump responses cannot chain or settle as one another. Stale canceled responses are rejected by request ID.
+- Live top-page refresh deferral during the prompt and active fetch, with `updates waiting` shown and the existing retry path retained.
+- Root `viewCommandLine` support that renders input in the bottommost row while reserving the prior help geometry, so opening the prompt neither clears nor moves the list under the reader's eyes.
+- List-header row reservation and cursor reclamping on geometry changes, preventing notices or the Screener invitation from pushing a selected or newly fetched posting under the footer.
+- Label and collection membership defaults moved from conflicting `g`/`k` to configurable `y`/`Y`; retry notices now use resolved aliases.
+
+### Design context to preserve
+
+- `contentList.cursor` and list actions now speak in visible positions through `visibleCount`, `visiblePosting`, `rawIndexForVisible`, `visiblePositionForRaw`, and `moveToVisible`. The Phase 3 projection is identity except for covered rows; Phase 4 should add filtering at this seam rather than putting indices or cursor logic back onto raw `postings` offsets.
+- Raw mutations still identify backing postings by ID/index. Preserve selection and cursor by posting ID when a refresh, mutation, cover, or future filter changes the projection.
+- Full- and half-page navigation share the row accounting used by rendering (`rowCostAt`, section headings, and two-row postings). Do not replace it with a fixed posting count.
+- `G` and bounded jumps reuse the existing page-below lanes but tag ownership with `moreRequestReason`. `G` adopts an automatic request already in flight and changes its reason so it cannot chain. Jumps add cancellable contexts and request-ID invalidation without merging into top-page or live-refresh lanes.
+- Cursor box pagination and numbered server-search pagination remain distinct behind the small jump helpers. Search continues to own `searchNextPage`; ordinary sources continue to own opaque `listPaging` cursors.
+- `viewCommandLine` is distinct from `viewStatus`: command input replaces the rendered help at the absolute bottom while keeping its rows reserved; ordinary list and reader state remains a one-line status. Phase 4's Mutt-style local-limit prompt should reuse this command-line behavior rather than introduce another view-clearing modal.
+- `listScreenView` subtracts standing notice/Screener header rows from the active list. `contentList.setSize` reclamps the cursor whenever geometry changes. Keep both when adding filtered-list status or notices.
+- The minimum indexed width is the tested `indexedListMinWidth = 48`. Narrow lists intentionally retain status counts while spending row width on message metadata.
+
+Files in the implementation commit:
+
+```text
+internal/tui/collections_test.go
+internal/tui/content.go
+internal/tui/indexed_navigation_test.go
+internal/tui/keymap_test.go
+internal/tui/list_jump.go
+internal/tui/list_jump_test.go
+internal/tui/mail.go
+internal/tui/mail_test.go
+internal/tui/modal_test.go
+internal/tui/section_view.go
+internal/tui/tui.go
+internal/tui/tui_test.go
+internal/tuikeymap/keymap.go
+internal/tuikeymap/keymap_test.go
+```
+
+There are no SDK, dependency, CLI surface, README, or generated-file changes in this phase.
+
+### Validation
+
+Completed after the operator's prompt-placement and fetched-row visibility fixes, plus the final in-flight `G` adoption regression tests:
+
+```text
+go test ./internal/tui ./internal/tuikeymap   # passed
+make check                                   # passed
+make build                                   # passed
+git diff --check                             # passed
+```
+
+The successful full gate used:
+
+```bash
+PATH="$(go env GOPATH)/bin:$PATH" make check
+```
+
+### Next agent
+
+Begin [Phase 4: Mutt-like local limit/filter](04-mail-list-limit.md). Phase 3 has no known remaining implementation work. Reuse the visible-projection and bottom command-line seams described above. Do not modify or stage the unrelated untracked `.pi/` directory.
+
 ## Scope
 
 Apply to:
