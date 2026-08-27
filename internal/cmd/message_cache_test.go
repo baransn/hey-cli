@@ -26,6 +26,41 @@ func cacheCheck(t *testing.T, checks []map[string]string) map[string]string {
 	return nil
 }
 
+func TestConfigureMessageCachePrefetchPolicy(t *testing.T) {
+	previousCfg := cfg
+	previousCache, previousReader, previousPrefetch := messageCache, messageReader, messagePrefetch
+	t.Cleanup(func() {
+		cfg = previousCfg
+		messageCache, messageReader, messagePrefetch = previousCache, previousReader, previousPrefetch
+	})
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	cfg = config.Defaults()
+	if err := configureMessageCache(); err != nil {
+		t.Fatal(err)
+	}
+	if messageReader == nil || !messagePrefetch {
+		t.Fatalf("default policy: reader=%v prefetch=%v", messageReader != nil, messagePrefetch)
+	}
+
+	cfg.MessageCache.Prefetch = "off"
+	if err := configureMessageCache(); err != nil {
+		t.Fatal(err)
+	}
+	if messageReader == nil || messagePrefetch {
+		t.Fatalf("off policy: reader=%v prefetch=%v", messageReader != nil, messagePrefetch)
+	}
+
+	cfg.MessageCache.MaxSize = "0"
+	cfg.MessageCache.Prefetch = "visible"
+	if err := configureMessageCache(); err != nil {
+		t.Fatal(err)
+	}
+	if messageReader != nil || messagePrefetch {
+		t.Fatalf("disabled cache: reader=%v prefetch=%v", messageReader != nil, messagePrefetch)
+	}
+}
+
 func TestCacheStatusUsesDefaultsWithoutAuthentication(t *testing.T) {
 	server := quietServer(t)
 	home := t.TempDir()
@@ -37,7 +72,7 @@ func TestCacheStatusUsesDefaultsWithoutAuthentication(t *testing.T) {
 	if !ok {
 		t.Fatalf("data = %T", response.Data)
 	}
-	if data["enabled"] != true || data["ttl"] != "30d" || data["max_size"] != "256MiB" || data["entries"] != float64(0) {
+	if data["enabled"] != true || data["ttl"] != "30d" || data["max_size"] != "256MiB" || data["prefetch"] != "visible" || data["entries"] != float64(0) {
 		t.Errorf("status = %#v", data)
 	}
 	if got := data["path"].(string); got != filepath.Join(home, "hey-cli", messageCacheDirectory) {
@@ -51,6 +86,7 @@ func TestConfigSetControlsAndDisablesMessageCache(t *testing.T) {
 	for _, setting := range [][]string{
 		{"message_cache.ttl", "7d"},
 		{"message_cache.max_size", "0"},
+		{"message_cache.prefetch", "off"},
 	} {
 		if _, _, err := runAuthCommand(t, home, server.URL, "", true, "config", "set", setting[0], setting[1]); err != nil {
 			t.Fatalf("set %s: %v", setting[0], err)
@@ -61,7 +97,7 @@ func TestConfigSetControlsAndDisablesMessageCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := response.Data.(map[string]any)
-	if data["enabled"] != false || data["ttl"] != "7d" || data["max_size"] != "0" {
+	if data["enabled"] != false || data["ttl"] != "7d" || data["max_size"] != "0" || data["prefetch"] != "off" {
 		t.Errorf("status = %#v", data)
 	}
 	if _, err := os.Stat(filepath.Join(home, "hey-cli", messageCacheDirectory)); !os.IsNotExist(err) {
@@ -219,7 +255,7 @@ func TestCacheStatusJSONIsStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"enabled"`, `"path"`, `"ttl"`, `"max_size"`, `"max_bytes"`, `"size_bytes"`, `"entries"`, `"metrics"`} {
+	for _, field := range []string{`"enabled"`, `"path"`, `"ttl"`, `"max_size"`, `"prefetch"`, `"max_bytes"`, `"size_bytes"`, `"entries"`, `"metrics"`} {
 		if !strings.Contains(string(data), field) {
 			t.Errorf("status JSON %s lacks %s", data, field)
 		}

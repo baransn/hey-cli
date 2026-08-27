@@ -107,7 +107,7 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 
-			messageCache, messageReader = nil, nil
+			messageCache, messageReader, messagePrefetch = nil, nil, false
 			if commandUsesMessageCache(cmd) {
 				if err := configureMessageCache(); err != nil {
 					return err

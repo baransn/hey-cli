@@ -28,11 +28,11 @@ func TestCLIThreadHydrationReusesCachedMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousCfg, previousCache, previousReader := cfg, messageCache, messageReader
+	previousCfg, previousCache, previousReader, previousPrefetch := cfg, messageCache, messageReader, messagePrefetch
 	cfg = &config.Config{BaseURL: server.URL, AccountID: config.AllAccounts}
 	messageCache, messageReader = cache, reader
 	t.Cleanup(func() {
-		cfg, messageCache, messageReader = previousCfg, previousCache, previousReader
+		cfg, messageCache, messageReader, messagePrefetch = previousCfg, previousCache, previousReader, previousPrefetch
 	})
 
 	for range 2 {

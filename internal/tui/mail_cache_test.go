@@ -48,7 +48,7 @@ func TestMailViewReusesAMessageCachedByTheSharedReader(t *testing.T) {
 	}
 
 	client := hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))
-	vc := newViewContext(context.Background(), client, client, newStyles(), reader)
+	vc := newViewContext(context.Background(), client, client, newStyles(), reader, false)
 	view := newMailView(vc)
 	message, err := view.readMessage(t.Context(), 9, 11)
 	if err != nil {

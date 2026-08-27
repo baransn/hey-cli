@@ -232,7 +232,7 @@ func checkMessageCache() map[string]string {
 	if err != nil {
 		check["status"] = "error"
 		check["message"] = err.Error()
-		check["hint"] = "hey config set message_cache.ttl 30d; hey config set message_cache.max_size 256MiB"
+		check["hint"] = "hey config set message_cache.ttl 30d; hey config set message_cache.max_size 256MiB; hey config set message_cache.prefetch visible"
 		return check
 	}
 	cache, _, err := configuredMessageCache(cfg)
@@ -251,8 +251,8 @@ func checkMessageCache() map[string]string {
 		check["message"] = fmt.Sprintf("Disabled · %s", info.Path)
 		return check
 	}
-	check["message"] = fmt.Sprintf("%d entries · %s of %s · TTL %s · %s",
-		info.Entries, formatByteSize(info.SizeBytes), formatByteSize(info.MaxBytes), formatCacheDuration(settings.TTL), info.Path)
+	check["message"] = fmt.Sprintf("%d entries · %s of %s · TTL %s · prefetch %s · %s",
+		info.Entries, formatByteSize(info.SizeBytes), formatByteSize(info.MaxBytes), formatCacheDuration(settings.TTL), settings.Prefetch, info.Path)
 	return check
 }
 

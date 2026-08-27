@@ -284,7 +284,10 @@ func TestHeyTuiPassesResolvedMapToRunner(t *testing.T) {
 	server := quietServer(t)
 
 	orig := runTUI
-	runTUI = func(rootSDK, sdk *hey.Client, account string, watchers tui.Watchers, _ tui.Options, maps ...tuikeymap.Map) error {
+	runTUI = func(rootSDK, sdk *hey.Client, account string, watchers tui.Watchers, options tui.Options, maps ...tuikeymap.Map) error {
+		if !options.PrefetchMessages {
+			t.Error("runTUI did not receive the default visible prefetch policy")
+		}
 		if len(maps) != 1 || maps[0].Primary(tuikeymap.ActionMailReaderMarkUnseen) != "U" {
 			t.Errorf("runTUI did not receive the resolved keymap: %v", maps)
 		}

@@ -205,6 +205,10 @@ func (c *Cache) Path() string { return c.root }
 // Message returns a cached message or calls fetch on a miss. Cache read/write failures
 // are deliberately swallowed after being counted: fetched mail remains usable.
 func (c *Cache) Message(ctx context.Context, namespace Namespace, messageID int64, fetch func(context.Context) (*generated.Message, error)) (*generated.Message, Outcome, error) {
+	return c.message(ctx, namespace, messageID, fetch, true)
+}
+
+func (c *Cache) message(ctx context.Context, namespace Namespace, messageID int64, fetch func(context.Context) (*generated.Message, error), retrySharedCancellation bool) (*generated.Message, Outcome, error) {
 	if namespace.digest == "" {
 		return nil, OutcomeMiss, errors.New("message cache namespace is empty")
 	}
@@ -260,6 +264,13 @@ func (c *Cache) Message(ctx context.Context, namespace Namespace, messageID int6
 		return nil, outcome, ctx.Err()
 	case result := <-resultChannel:
 		if result.Err != nil {
+			// A speculative caller may own the shared fetch and then be canceled when
+			// foreground work supersedes it. A still-live waiter gets one fresh turn
+			// rather than inheriting cancellation from somebody else's context.
+			if retrySharedCancellation && result.Shared && ctx.Err() == nil && errors.Is(result.Err, context.Canceled) {
+				c.group.Forget(key)
+				return c.message(ctx, namespace, messageID, fetch, false)
+			}
 			return nil, outcome, result.Err
 		}
 		loaded = result.Val

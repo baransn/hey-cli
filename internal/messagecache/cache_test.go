@@ -2,6 +2,7 @@ package messagecache
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -368,6 +369,55 @@ func TestConcurrentMissesShareOneFetch(t *testing.T) {
 	wg.Wait()
 	if fetches.Load() != 1 {
 		t.Fatalf("fetches = %d, want 1", fetches.Load())
+	}
+}
+
+func TestLiveWaiterRetriesASharedFetchCanceledByAnotherCaller(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	cache := newTestCache(t, clock, 1<<20)
+	ns := namespace(t, "https://app.hey.com", 42)
+	ownerCtx, cancelOwner := context.WithCancel(t.Context())
+	ownerStarted := make(chan struct{})
+	ownerDone := make(chan error, 1)
+	go func() {
+		_, _, err := cache.Message(ownerCtx, ns, 7, func(ctx context.Context) (*generated.Message, error) {
+			close(ownerStarted)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		ownerDone <- err
+	}()
+	<-ownerStarted
+
+	waiterDone := make(chan struct {
+		message *generated.Message
+		err     error
+	}, 1)
+	go func() {
+		message, _, err := cache.Message(t.Context(), ns, 7, func(context.Context) (*generated.Message, error) {
+			return fetchedMessage(7, "foreground"), nil
+		})
+		waiterDone <- struct {
+			message *generated.Message
+			err     error
+		}{message: message, err: err}
+	}()
+	for attempts := 0; attempts < 10_000 && cache.Metrics().Misses < 2; attempts++ {
+		runtime.Gosched()
+	}
+	if cache.Metrics().Misses < 2 {
+		t.Fatal("foreground waiter did not join the shared miss")
+	}
+	cancelOwner()
+	if err := <-ownerDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("owner error = %v", err)
+	}
+	waiter := <-waiterDone
+	if waiter.err != nil || waiter.message == nil || waiter.message.Content != "foreground" {
+		t.Fatalf("waiter = %#v, %v", waiter.message, waiter.err)
+	}
+	if cache.Metrics().Fetches != 2 {
+		t.Errorf("metrics = %+v", cache.Metrics())
 	}
 }
 

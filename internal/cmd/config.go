@@ -40,7 +40,8 @@ func newConfigSetCommand() *cobra.Command {
 		Example: `  hey config set base_url http://app.hey.localhost:3003
   hey config set base_url https://app.hey.com
   hey config set message_cache.ttl 30d
-  hey config set message_cache.max_size 256MiB`,
+  hey config set message_cache.max_size 256MiB
+  hey config set message_cache.prefetch visible`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, value := args[0], args[1]
@@ -53,7 +54,7 @@ func newConfigSetCommand() *cobra.Command {
 				if err := cfg.SaveBaseURL(cfg.BaseURL); err != nil {
 					return err
 				}
-			case "message_cache.ttl", "message_cache.max_size":
+			case "message_cache.ttl", "message_cache.max_size", "message_cache.prefetch":
 				if err := cfg.SaveMessageCacheSetting(key, value); err != nil {
 					return err
 				}
@@ -66,7 +67,7 @@ func newConfigSetCommand() *cobra.Command {
 					return err
 				}
 			default:
-				return apierr.ErrUsage(fmt.Sprintf("unknown config key: %s (available: base_url, message_cache.ttl, message_cache.max_size, onboarded)", key))
+				return apierr.ErrUsage(fmt.Sprintf("unknown config key: %s (available: base_url, message_cache.ttl, message_cache.max_size, message_cache.prefetch, onboarded)", key))
 			}
 
 			summary := fmt.Sprintf("Set %s = %s", key, value)
@@ -180,6 +181,11 @@ func newConfigShowCommand() *cobra.Command {
 					"key":    "message_cache.max_size",
 					"value":  cfg.MessageCache.Resolved().MaxSize,
 					"source": string(cfg.SourceOf("message_cache.max_size")),
+				},
+				{
+					"key":    "message_cache.prefetch",
+					"value":  cfg.MessageCache.Resolved().Prefetch,
+					"source": string(cfg.SourceOf("message_cache.prefetch")),
 				},
 			}
 			if local := cfg.LocalConfig(); local != nil {

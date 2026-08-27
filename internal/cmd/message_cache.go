@@ -16,8 +16,9 @@ import (
 const messageCacheDirectory = "messages-v1"
 
 var (
-	messageCache  *messagecache.Cache
-	messageReader *messagecache.Reader
+	messageCache    *messagecache.Cache
+	messageReader   *messagecache.Reader
+	messagePrefetch bool
 )
 
 func configureMessageCache() error {
@@ -26,6 +27,8 @@ func configureMessageCache() error {
 		return err
 	}
 	messageCache, messageReader = cache, reader
+	settings, _ := cfg.MessageCache.Settings()
+	messagePrefetch = reader != nil && settings.Prefetch == "visible"
 	return nil
 }
 
@@ -68,6 +71,7 @@ type messageCacheStatus struct {
 	Path      string               `json:"path"`
 	TTL       string               `json:"ttl"`
 	MaxSize   string               `json:"max_size"`
+	Prefetch  string               `json:"prefetch"`
 	MaxBytes  int64                `json:"max_bytes"`
 	SizeBytes int64                `json:"size_bytes"`
 	Entries   int                  `json:"entries"`
@@ -90,6 +94,7 @@ func newCacheStatusCommand() *cobra.Command {
 				Path:      info.Path,
 				TTL:       resolved.TTL,
 				MaxSize:   resolved.MaxSize,
+				Prefetch:  resolved.Prefetch,
 				MaxBytes:  info.MaxBytes,
 				SizeBytes: info.SizeBytes,
 				Entries:   info.Entries,
@@ -105,6 +110,7 @@ func newCacheStatusCommand() *cobra.Command {
 				table.addRow([]string{"Location", terminal.SanitizeLine(status.Path)})
 				table.addRow([]string{"TTL", terminal.SanitizeLine(status.TTL)})
 				table.addRow([]string{"Maximum", terminal.SanitizeLine(status.MaxSize)})
+				table.addRow([]string{"Prefetch", terminal.SanitizeLine(status.Prefetch)})
 				table.addRow([]string{"Current", formatByteSize(status.SizeBytes)})
 				table.addRow([]string{"Entries", fmt.Sprint(status.Entries)})
 				table.print()

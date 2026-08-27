@@ -102,9 +102,10 @@ type contentList struct {
 	hideSeenState bool
 	selected      map[int64]struct{}
 
-	cover       coverPreset // art that hides Previously Seen, coverNone for none
-	coverPeeked bool        // the reader lifted the cover to get at what is under it
-	coverArt    coverRenderer
+	cover          coverPreset // art that hides Previously Seen, coverNone for none
+	coverPeeked    bool        // the reader lifted the cover to get at what is under it
+	coverSearching bool        // more Imbox pages are being read to locate the covered fold
+	coverArt       coverRenderer
 }
 
 // setCover puts art over Previously Seen. Setting it closes the cover, so a box
@@ -118,8 +119,22 @@ func (c *contentList) setCover(preset coverPreset) {
 
 // toggleCoverPeek lifts the cover off Previously Seen, or puts it back.
 func (c *contentList) toggleCoverPeek() {
-	c.coverPeeked = !c.coverPeeked
-	c.settleCover()
+	if c.coverPeeked {
+		c.coverPeeked = false
+		c.settleCover()
+		return
+	}
+
+	// The lid is pinned to the bottom of the viewport, not to whichever unseen
+	// row happens to be last on screen. Lifting it therefore takes the reader to
+	// the fold it represented instead of merely filling the art's old rows with
+	// more unseen mail from above the fold.
+	coveredRawIndex := c.coveredFrom()
+	c.coverPeeked = true
+	c.rebuildProjectionPreservingCursor()
+	if position := c.visiblePositionForRaw(coveredRawIndex); position >= 0 {
+		c.moveToVisible(position)
+	}
 }
 
 // settleCover keeps the cursor and the selection out from under the cover. A
@@ -151,6 +166,16 @@ func (c *contentList) coveredFrom() int {
 	if c.cover == coverNone || c.coverPeeked || c.hideSeenState {
 		return -1
 	}
+	if index := c.firstPreviouslySeen(); index >= 0 {
+		return index
+	}
+	if c.coverSearching {
+		return len(c.postings)
+	}
+	return -1
+}
+
+func (c *contentList) firstPreviouslySeen() int {
 	for i := range c.postings {
 		if sectionOf(c.postings[i]) == sectionPreviouslySeen {
 			return i
@@ -715,18 +740,56 @@ func (c *contentList) rowCostAt(position int) int {
 	return rows
 }
 
-// listHeight is the rows the postings get. A cover holds back its divider and
-// the art's floor at the bottom of the list, so the cover is always on screen
-// rather than something you could scroll past.
+// listHeight is the rows the postings get. A cover holds back its divider and a
+// stable block of art at the bottom, so scrolling a section header on or off screen
+// cannot resize and repaint the pattern.
 func (c *contentList) listHeight() int {
+	rows := c.coverRows()
 	if c.coveredFrom() < 0 {
 		return c.height
 	}
-	return max(c.height-1-coverMinRows, 2)
+	return max(c.height-1-rows, 0)
+}
+
+// coverRows is based on the whole reachable part of the covered Imbox, rather than the
+// particular slice on screen. A short list gives the cover all remaining rows; a long
+// one keeps a fixed floor. Either way its geometry is invariant while the reader scrolls.
+func (c *contentList) coverRows() int {
+	if c.coveredFrom() < 0 || c.height-1 < coverMinRows {
+		return 0
+	}
+	postingLimit := c.height - 1 - coverMinRows
+	if c.visibleCount() > 0 && postingLimit < c.rowCostAt(0) {
+		return 0
+	}
+	needed := 0
+	for position := range c.visibleCount() {
+		needed += c.rowCostAt(position)
+	}
+	if needed > postingLimit {
+		return coverMinRows
+	}
+	return c.height - 1 - needed
 }
 
 // visibleItemsFrom reports how many postings fit from start, including only
 // the section headers that the resulting window renders.
+// renderedPostings returns copies of exactly the rows view draws in its list window.
+// Loaded rows below it, limited rows and covered Previously Seen rows are absent.
+func (c *contentList) renderedPostings() []mail.Posting {
+	if c.visibleCount() == 0 || c.scrollOff < 0 || c.scrollOff >= c.visibleCount() {
+		return nil
+	}
+	count := min(c.visibleItemsFrom(c.scrollOff), c.visibleCount()-c.scrollOff)
+	postings := make([]mail.Posting, 0, count)
+	for position := c.scrollOff; position < c.scrollOff+count; position++ {
+		if posting := c.visiblePosting(position); posting != nil {
+			postings = append(postings, *posting)
+		}
+	}
+	return postings
+}
+
 func (c *contentList) visibleItemsFrom(start int) int {
 	rows := 0
 	count := 0
@@ -926,7 +989,7 @@ func (c *contentList) view() string {
 		isCursor := position == c.cursor
 		if label := c.sectionLabelAt(position); label != "" {
 			if c.cover != coverNone && sectionOf(p) == sectionPreviouslySeen {
-				fmt.Fprintln(&b, hintedSectionHeader(label, "x to cover", c.width))
+				fmt.Fprintln(&b, hintedSectionHeader(label, "v to cover", c.width))
 			} else {
 				fmt.Fprintln(&b, sectionHeader(label, c.width))
 			}
@@ -1055,18 +1118,21 @@ func (c *contentList) view() string {
 }
 
 // coverView is the lid over Previously Seen: its divider, saying how much is
-// under there and how to look, and then the art filling the list to the bottom.
-// The threads themselves are not rendered at all — that is the whole point of a
-// cover, and it is why the art can have every row the postings did not use.
+// under there and how to look, and then a stable block of art at the bottom.
+// The threads themselves are not rendered at all — that is the whole point of a cover.
 func (c *contentList) coverView(hidden, rowsUsed int) string {
-	hint := fmt.Sprintf("%d hidden · x to peek", hidden)
-	header := hintedSectionHeader(sectionPreviouslySeen.label(), hint, c.width)
+	hint := fmt.Sprintf("%d hidden · v to peek", hidden)
+	if c.coverSearching && hidden == 0 {
+		hint = "finding Previously Seen…"
+	}
+	header := coverHeader(sectionPreviouslySeen.label(), hint, c.width)
 
-	rows := c.height - rowsUsed - 1
+	rows := c.coverRows()
 	if rows < coverMinRows {
 		return header
 	}
-	return header + "\n" + c.coverArt.view(c.cover, c.width, rows)
+	padding := max(c.listHeight()-rowsUsed, 0)
+	return strings.Repeat("\n", padding) + header + "\n" + c.coverArt.view(c.cover, c.width, rows)
 }
 
 // sectionHeader renders a list section label with a rule filling the rest
@@ -1080,8 +1146,19 @@ func sectionHeader(label string, width int) string {
 }
 
 // hintedSectionHeader is a section label with a hint on its right, where the HEY web
-// app puts a section's buttons: "Previously Seen ──── 34 hidden · x to peek", or
+// app puts a section's buttons: "Previously Seen ──── 34 hidden · v to peek", or
 // "Habits ──── b to manage".
+func coverHeader(label, hint string, width int) string {
+	rule := lipgloss.NewStyle().Foreground(colorChrome)
+	fill := width - lipgloss.Width(label) - lipgloss.Width(hint) - 4
+	if fill < 1 {
+		return sectionHeader(label, width)
+	}
+	return rule.Bold(true).Render(label) + " " +
+		rule.Render(strings.Repeat("─", fill)) + " " +
+		styleMuted.Render(hint)
+}
+
 func hintedSectionHeader(label, hint string, width int) string {
 	rule := lipgloss.NewStyle().Foreground(colorChrome)
 	fill := width - lipgloss.Width(label) - lipgloss.Width(hint) - 4

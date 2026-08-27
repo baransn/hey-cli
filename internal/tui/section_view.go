@@ -27,6 +27,7 @@ type viewContext struct {
 	styles               styles
 	keys                 tuikeymap.Map
 	messageReader        *messagecache.Reader
+	prefetchMessages     bool
 	imageRenderer        imageRenderer
 	imageFetcher         imageFetcher
 	saveAttachment       attachmentSaveFunc

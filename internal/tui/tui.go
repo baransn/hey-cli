@@ -46,9 +46,10 @@ func (r OpenRequest) valid() bool {
 
 // Options configures the TUI's initial destination.
 type Options struct {
-	Open          OpenRequest
-	Instance      string
-	MessageReader *messagecache.Reader
+	Open             OpenRequest
+	Instance         string
+	MessageReader    *messagecache.Reader
+	PrefetchMessages bool
 }
 
 // --- Model ---
@@ -146,10 +147,10 @@ func newModelWithMailAccounts(rootSDK, sdk *hey.Client, selected string, supplie
 	if len(supplied) > 0 {
 		watchers = supplied[0]
 	}
-	return newModelWithMessageReader(rootSDK, sdk, selected, watchers, nil)
+	return newModelWithMessageReader(rootSDK, sdk, selected, watchers, nil, false)
 }
 
-func newModelWithMessageReader(rootSDK, sdk *hey.Client, selected string, watchers Watchers, reader *messagecache.Reader, keys ...tuikeymap.Map) model {
+func newModelWithMessageReader(rootSDK, sdk *hey.Client, selected string, watchers Watchers, reader *messagecache.Reader, prefetch bool, keys ...tuikeymap.Map) model {
 	theme := ResolveTheme()
 	applyTheme(theme)
 	s := newStyles()
@@ -159,9 +160,10 @@ func newModelWithMessageReader(rootSDK, sdk *hey.Client, selected string, watche
 	if len(keys) > 0 && !keys[0].Empty() {
 		keymap = keys[0]
 	}
-	vc := newViewContext(ctx, rootSDK, sdk, s, reader)
+	vc := newViewContext(ctx, rootSDK, sdk, s, reader, prefetch)
 	vc.keys = keymap
 	mv := newMailView(vc)
+	mv.prefetch.visible = true
 	ov := newContactsView(vc)
 	cv := newCalendarView(vc)
 	jv := newJournalView(vc)
@@ -200,15 +202,16 @@ func newModelWithMessageReader(rootSDK, sdk *hey.Client, selected string, watche
 	}
 }
 
-func newViewContext(ctx context.Context, rootSDK, sdk *hey.Client, styles styles, reader *messagecache.Reader) *viewContext {
+func newViewContext(ctx context.Context, rootSDK, sdk *hey.Client, styles styles, reader *messagecache.Reader, prefetch bool) *viewContext {
 	return &viewContext{
-		rootSDK:       rootSDK,
-		sdk:           sdk,
-		ctx:           ctx,
-		styles:        styles,
-		messageReader: reader,
-		imageRenderer: environmentImageRenderer(),
-		imageFetcher:  newTrustedImageFetcher(sdk),
+		rootSDK:          rootSDK,
+		sdk:              sdk,
+		ctx:              ctx,
+		styles:           styles,
+		messageReader:    reader,
+		prefetchMessages: prefetch,
+		imageRenderer:    environmentImageRenderer(),
+		imageFetcher:     newTrustedImageFetcher(sdk),
 		saveAttachment: func(ctx context.Context, destination, sourceURL string, force bool) (int64, error) {
 			return attachmentfiles.Save(ctx, sdk, destination, sourceURL, force)
 		},
@@ -337,6 +340,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.vc.height = contentH
 		m.activeView.Resize(msg.Width, contentH)
 		m.updateHelpBindings()
+		if m.activeView == m.mailView {
+			return m, m.mailView.scheduleVisiblePrefetch()
+		}
 		return m, nil
 
 	case spinnerTickMsg:
@@ -530,6 +536,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateHelpBindings()
 		return m, tea.Batch(cmd, watch)
 
+	case visiblePrefetchDueMsg:
+		cmd, _ := m.mailView.Update(msg)
+		return m, m.stampViewCmd(cmd)
+
+	case visiblePrefetchBatchMsg:
+		cmd, _ := m.mailView.Update(msg)
+		return m, m.stampViewCmd(cmd)
+
 	case postingsLoadedMsg:
 		if m.activeView != m.mailView {
 			if !m.mailView.acceptsPostingsLoaded(msg) {
@@ -616,7 +630,7 @@ func (m model) applyMailAccount(account mailAccountChoice, client *hey.Client) (
 	ctx, cancel := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel stored, called on switch or quit
 	m.cancel = cancel
 	keys := m.vc.keys
-	m.vc = newViewContext(ctx, m.rootSDK, client, m.styles, m.messageReader)
+	m.vc = newViewContext(ctx, m.rootSDK, client, m.styles, m.messageReader, m.vc.prefetchMessages)
 	m.vc.keys = keys
 	m.vc.width = m.width
 	m.vc.height = m.contentHeight()
@@ -644,7 +658,12 @@ func (m model) applyMailAccount(account mailAccountChoice, client *hey.Client) (
 	m.focus = rowContent
 	m.loading = false
 	m.activeView.Resize(m.vc.width, m.vc.height)
+	prefetchVisible := m.section == sectionMail && m.activeView == m.mailView
+	m.mailView.prefetch.visible = prefetchVisible
 	cmd := m.syncLoading(m.activeView.Init())
+	if prefetchVisible {
+		cmd = tea.Batch(cmd, m.mailView.scheduleVisiblePrefetch())
+	}
 	m.updateHelpBindings()
 	return m, cmd
 }
@@ -1021,6 +1040,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, loadMailAccounts(m.vc.ctx, m.rootSDK, strconv.FormatInt(m.mailAccount.id, 10))
 		}
 		m.mailAccountPicker = true
+		m.mailView.setPrefetchVisible(false)
 		m.mailAccountErr = ""
 		for index, account := range m.mailAccounts {
 			if account.id == m.mailAccount.id {
@@ -1042,11 +1062,19 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.updateHelpBindings()
 			m.activeView.Resize(m.vc.width, m.vc.height)
-			return m, m.syncLoading(nil)
+			cmd := tea.Cmd(nil)
+			if m.activeView == m.mailView {
+				cmd = m.mailView.scheduleVisiblePrefetch()
+			}
+			return m, m.syncLoading(cmd)
 		}
 		if canceler, ok := m.activeView.(pendingDetailCanceler); ok && canceler.CancelPendingDetail() {
 			m.updateHelpBindings()
-			return m, m.syncLoading(nil)
+			cmd := tea.Cmd(nil)
+			if m.activeView == m.mailView {
+				cmd = m.mailView.scheduleVisiblePrefetch()
+			}
+			return m, m.syncLoading(cmd)
 		}
 		return m, nil
 	}
@@ -1149,6 +1177,7 @@ func (m model) handleMailAccountKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.mailAccountPicker = false
 			m.mailAccountErr = ""
 			m.updateHelpBindings()
+			return m, m.mailView.setPrefetchVisible(m.section == sectionMail && m.activeView == m.mailView)
 		}
 		return m, nil
 	}
@@ -1170,7 +1199,7 @@ func (m model) handleMailAccountKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.mailAccountPicker = false
 			m.mailAccountErr = ""
 			m.updateHelpBindings()
-			return m, nil
+			return m, m.mailView.setPrefetchVisible(m.section == sectionMail && m.activeView == m.mailView)
 		}
 		m.mailAccountRequestID++
 		m.mailAccountSwitching = true
@@ -1189,6 +1218,7 @@ func (m model) canOpenScreener() bool {
 }
 
 func (m model) openScreener() (tea.Model, tea.Cmd) {
+	m.mailView.setPrefetchVisible(false)
 	m.activeView = m.screenerView
 	m.activeView.Resize(m.vc.width, m.vc.height)
 	cmd := m.syncLoading(m.activeView.Init())
@@ -1202,7 +1232,7 @@ func (m model) closeScreener() (tea.Model, tea.Cmd) {
 	}
 	m.activeView = m.mailView
 	m.activeView.Resize(m.vc.width, m.vc.height)
-	cmd := m.syncLoading(m.mailView.refreshScreenerCount())
+	cmd := m.syncLoading(tea.Batch(m.mailView.refreshScreenerCount(), m.mailView.setPrefetchVisible(true)))
 	m.updateHelpBindings()
 	return m, cmd
 }
@@ -1344,6 +1374,7 @@ func (m model) switchSection(sec section) (tea.Model, tea.Cmd) {
 	if sec == m.section || m.hasPendingMutation() {
 		return m, nil
 	}
+	m.mailView.setPrefetchVisible(false)
 	m.section = sec
 	switch sec {
 	case sectionMail:
@@ -1363,6 +1394,9 @@ func (m model) switchSection(sec section) (tea.Model, tea.Cmd) {
 	}
 	m.activeView.Resize(m.vc.width, m.vc.height)
 	cmd := m.activeView.Init()
+	if sec == sectionMail {
+		cmd = tea.Batch(cmd, m.mailView.setPrefetchVisible(true))
+	}
 	cmd = m.syncLoading(cmd)
 	m.updateHelpBindings()
 	return m, tea.Batch(cmd, watch)
@@ -1451,7 +1485,7 @@ func (m model) handleSubnavKey(msg tea.KeyPressMsg) tea.Cmd {
 // interactive account switching, the live watchers, and an optional initial destination.
 func Run(rootSDK, sdk *hey.Client, selected string, watchers Watchers, options Options, keys ...tuikeymap.Map) error {
 	calibrateWidths(os.Stdin, os.Stdout)
-	m := newModelWithMessageReader(rootSDK, sdk, selected, watchers, options.MessageReader, keys...)
+	m := newModelWithMessageReader(rootSDK, sdk, selected, watchers, options.MessageReader, options.PrefetchMessages, keys...)
 	if options.Open.valid() {
 		request := options.Open
 		m.pendingOpen = &request
