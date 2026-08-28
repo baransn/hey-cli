@@ -649,14 +649,14 @@ func TestAccountSwitchPreservesConfiguredMap(t *testing.T) {
 func TestMailNavRemapChangesBoxShortcuts(t *testing.T) {
 	m := modelWithBoxes()
 	m.vc.keys = remappedKeys(t, map[string][]string{
-		tuikeymap.ActionMailBoxFeed: {"8"},
+		tuikeymap.ActionMailBoxFeed: {"0"},
 	})
 
 	m.mailView.inThread = true
-	updated, _ := m.Update(keyPress("8"))
+	updated, _ := m.Update(keyPress("0"))
 	m = updated.(model)
 	if m.activeView.InThread() {
-		t.Error("the remapped feed key 8 did not switch boxes")
+		t.Error("the remapped feed key 0 did not switch boxes")
 	}
 
 	m.mailView.inThread = true
@@ -664,6 +664,28 @@ func TestMailNavRemapChangesBoxShortcuts(t *testing.T) {
 	m = updated.(model)
 	if !m.activeView.InThread() {
 		t.Error("the retired default 2 still switches boxes")
+	}
+}
+
+func TestMailNavRemapsSentAndRetiresEight(t *testing.T) {
+	m := modelWithBoxes()
+	m.mailView.boxes = orderBoxes(append(m.mailView.boxes, mail.SentSource()))
+	m.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailSent: {"0"},
+	})
+
+	m.mailView.inThread = true
+	updated, _ := m.Update(keyPress("0"))
+	m = updated.(model)
+	if m.activeView.InThread() || m.mailView.currentSourceKind() != mail.KindSent {
+		t.Error("the remapped Sent key 0 did not open Sent")
+	}
+
+	m.mailView.inThread = true
+	updated, _ = m.Update(keyPress("8"))
+	m = updated.(model)
+	if !m.activeView.InThread() {
+		t.Error("the retired default 8 still opens Sent")
 	}
 }
 

@@ -85,11 +85,14 @@ func TestMailViewLoadsAndPagesCollections(t *testing.T) {
 
 	loaded := runCmd(v.Init()).(mailSourcesLoadedMsg)
 	v.Update(loaded)
-	if len(v.boxes) != 2 || v.boxes[1].Kind != mail.KindCollection {
+	if len(v.boxes) != 3 || v.boxes[1].Kind != mail.KindSent || v.boxes[2].Kind != mail.KindCollection {
 		t.Fatalf("sources = %+v", v.boxes)
 	}
+	if cmd := v.SubnavRight(); cmd == nil || v.currentSourceKind() != mail.KindSent {
+		t.Fatal("right from Imbox should land on Sent")
+	}
 	if cmd := v.SubnavRight(); cmd == nil || !v.seenActive {
-		t.Fatal("right from the last box should land on Previously Seen")
+		t.Fatal("right from Sent should land on Previously Seen")
 	}
 	if cmd := v.SubnavRight(); cmd != nil || collectionsModal(v) == nil {
 		t.Fatal("right from Previously Seen should open Collections")

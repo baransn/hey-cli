@@ -412,6 +412,7 @@ func TestOrderBoxes(t *testing.T) {
 		{Kind: mail.KindBox, ID: 2, Name: "Imbox"},
 		{Kind: mail.KindBox, ID: 3, Name: "Custom Box"},
 		{Kind: mail.KindBox, ID: 4, Name: "Paper Trail"},
+		mail.SentSource(),
 	}
 	ordered := orderBoxes(boxes)
 	if ordered[0].Name != "Imbox" {
@@ -423,8 +424,11 @@ func TestOrderBoxes(t *testing.T) {
 	if ordered[2].Name != "Paper Trail" {
 		t.Errorf("third box = %q, want Paper Trail", ordered[2].Name)
 	}
-	if ordered[3].Name != "Custom Box" {
-		t.Errorf("last box = %q, want Custom Box", ordered[3].Name)
+	if ordered[3].Name != "Sent" || ordered[3].Kind != mail.KindSent {
+		t.Errorf("fourth source = %+v, want Sent", ordered[3])
+	}
+	if ordered[4].Name != "Custom Box" {
+		t.Errorf("last box = %q, want Custom Box", ordered[4].Name)
 	}
 }
 
@@ -445,6 +449,24 @@ func TestOrderBoxesPreservesFolderWithCollidingIDAndName(t *testing.T) {
 	items := boxNavItems(ordered)
 	if items[0].shortcut == "" || items[1].shortcut != "" {
 		t.Errorf("navigation shortcuts = %+v", items)
+	}
+}
+
+func TestSentNavigationUsesSourceKindRatherThanName(t *testing.T) {
+	sources := orderBoxes([]mail.Source{
+		{Kind: mail.KindBox, ID: 44, Name: "Sent"},
+		{Kind: mail.KindFolder, ID: 55, Name: "Sent"},
+		mail.SentSource(),
+	})
+	if len(sources) != 3 || sources[0].Kind != mail.KindSent {
+		t.Fatalf("ordered sources = %+v", sources)
+	}
+	if index := boxForAction(tuikeymap.ActionMailSent, sources); index != 0 {
+		t.Errorf("Sent shortcut index = %d, want the system view at 0", index)
+	}
+	items := boxNavItems(sources)
+	if items[0].shortcut != "8" || items[1].shortcut != "" || items[2].shortcut != "" {
+		t.Errorf("Sent navigation shortcuts = %+v", items)
 	}
 }
 

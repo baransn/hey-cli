@@ -86,6 +86,7 @@ const (
 	ActionMailBoxReplyLater        = "mail.navigation.reply_later"
 	ActionMailBoxSetAside          = "mail.navigation.set_aside"
 	ActionMailBoxBubbleUp          = "mail.navigation.bubble_up"
+	ActionMailSent                 = "mail.navigation.sent"
 	ActionMailPreviouslySeen       = "mail.navigation.previously_seen"
 	ActionMailLabels               = "mail.navigation.labels"
 	ActionMailCollections          = "mail.navigation.collections"
@@ -408,6 +409,7 @@ var actions = []Action{
 	{Name: ActionMailBoxReplyLater, Context: ContextMailNav, Description: "Reply Later", Defaults: []string{"4"}},
 	{Name: ActionMailBoxSetAside, Context: ContextMailNav, Description: "Set Aside", Defaults: []string{"5"}},
 	{Name: ActionMailBoxBubbleUp, Context: ContextMailNav, Description: "Bubble Up", Defaults: []string{"6"}},
+	{Name: ActionMailSent, Context: ContextMailNav, Description: "Sent", Defaults: []string{"8"}},
 	{Name: ActionMailPreviouslySeen, Context: ContextMailNav, Description: "Previously Seen", Defaults: []string{"9"}},
 	{Name: ActionMailLabels, Context: ContextMailNav, Description: "labels", Defaults: []string{"7"}},
 	{Name: ActionMailCollections, Context: ContextMailNav, Description: "collections", Defaults: []string{"K"}},

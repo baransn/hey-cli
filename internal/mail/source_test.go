@@ -18,6 +18,16 @@ func TestBoxSourceIdentifiesItselfByHEYsKind(t *testing.T) {
 	}
 }
 
+func TestSentSourceIsAnAccountScopedTopicView(t *testing.T) {
+	source := SentSource()
+	if source.Kind != KindSent || source.ID != 0 || source.Name != "Sent" || source.AppURL != "/topics/sent" || source.BoxKind != "" {
+		t.Errorf("source = %+v", source)
+	}
+	if source.Coverable() {
+		t.Error("Sent reported itself coverable")
+	}
+}
+
 // A cover belongs over the Imbox and nothing else, and the question is asked of the kind
 // HEY served rather than of a name anyone can change.
 func TestOnlyTheImboxIsCoverable(t *testing.T) {

@@ -61,7 +61,7 @@ func sectionForAction(action string) section {
 	return -1
 }
 
-// --- Row 2: boxes (ordered with shortcuts) ---
+// --- Row 2: mail sources (ordered with shortcuts) ---
 
 type boxSpec struct {
 	name string
@@ -75,10 +75,11 @@ var knownBoxes = []boxSpec{
 	{"Reply Later", "4"},
 	{"Set Aside", "5"},
 	{"Bubble up", "6"},
+	{"Sent", "8"},
 }
 
-// orderBoxes sorts boxes by the preferred order. Known boxes appear first
-// in their predefined order; unknown boxes are appended at the end.
+// orderBoxes sorts mail sources by the preferred order. Known boxes and Sent appear
+// first in their predefined order; reader-organized and unknown sources follow.
 func orderBoxes(boxes []mail.Source) []mail.Source {
 	ordered := make([]mail.Source, 0, len(boxes))
 	type sourceKey struct {
@@ -91,7 +92,11 @@ func orderBoxes(boxes []mail.Source) []mail.Source {
 	for _, spec := range knownBoxes {
 		for _, b := range boxes {
 			key := sourceKey{id: b.ID, kind: b.Kind}
-			if !isOrganizedMailSource(b.Kind) && strings.EqualFold(b.Name, spec.name) && !used[key] {
+			matches := b.Kind == mail.KindBox && strings.EqualFold(b.Name, spec.name)
+			if spec.name == "Sent" {
+				matches = b.Kind == mail.KindSent
+			}
+			if matches && !used[key] {
 				ordered = append(ordered, b)
 				used[key] = true
 				break
@@ -108,7 +113,7 @@ func orderBoxes(boxes []mail.Source) []mail.Source {
 	return ordered
 }
 
-// boxNavItems builds nav items for the box row, attaching shortcuts to known boxes.
+// boxNavItems builds nav items for the mail row, attaching shortcuts to known sources.
 func boxNavItems(boxes []mail.Source, configured ...tuikeymap.Map) []navItem {
 	keys := tuikeymap.Defaults()
 	if len(configured) > 0 && !configured[0].Empty() {
@@ -125,10 +130,14 @@ func boxNavItems(boxes []mail.Source, configured ...tuikeymap.Map) []navItem {
 	items := make([]navItem, len(boxes))
 	for i, b := range boxes {
 		shortcut := ""
-		for name, action := range actions {
-			if !isOrganizedMailSource(b.Kind) && strings.EqualFold(b.Name, name) {
-				shortcut = keys.Primary(action)
-				break
+		if b.Kind == mail.KindSent {
+			shortcut = keys.Primary(tuikeymap.ActionMailSent)
+		} else if b.Kind == mail.KindBox {
+			for name, action := range actions {
+				if strings.EqualFold(b.Name, name) {
+					shortcut = keys.Primary(action)
+					break
+				}
 			}
 		}
 		label := b.Name
@@ -140,8 +149,16 @@ func boxNavItems(boxes []mail.Source, configured ...tuikeymap.Map) []navItem {
 	return items
 }
 
-// boxForAction returns the index of the box matching a box-navigation action, or -1.
+// boxForAction returns the index of the source matching a mail-navigation action, or -1.
 func boxForAction(action string, boxes []mail.Source) int {
+	if action == tuikeymap.ActionMailSent {
+		for i, source := range boxes {
+			if source.Kind == mail.KindSent {
+				return i
+			}
+		}
+		return -1
+	}
 	boxKind := map[string]string{
 		tuikeymap.ActionMailBoxImbox:      "Imbox",
 		tuikeymap.ActionMailBoxFeed:       "The Feed",
@@ -154,7 +171,7 @@ func boxForAction(action string, boxes []mail.Source) int {
 		return -1
 	}
 	for i, box := range boxes {
-		if !isOrganizedMailSource(box.Kind) && strings.EqualFold(box.Name, boxKind) {
+		if box.Kind == mail.KindBox && strings.EqualFold(box.Name, boxKind) {
 			return i
 		}
 	}

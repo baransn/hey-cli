@@ -83,6 +83,12 @@ the full-screen TUI. Its `y`/`n`, arrows, Enter, Escape, and Ctrl+C behavior is 
 
 ## Default navigation
 
+The Mail header follows HEY's numbered destinations: `1` Imbox, `2` The Feed, `3` Paper
+Trail, `4` Reply Later, `5` Set Aside, `6` Bubble Up, `7` Labels, `8` Sent, and `9`
+Previously Seen. Sent is a read-only topic view: open, reply, forward, search and local
+navigation remain available there, while posting actions such as move, label, seen, trash
+and spam do not.
+
 The message reader follows less-like defaults:
 
 - `j`/`down` and `k`/`up`: one line
@@ -111,9 +117,9 @@ Tab switches to direct thread-ID navigation. A message's thread ID is
 `<topic-id>-<entry-id>`; for example, `;`, Tab, `12345-6`, Enter opens thread `12345` at
 message `6` without walking the current list.
 
-On an Imbox, Feed, Set Aside, Reply Later, Paper Trail, label, collection, or search row,
-`I` reports the thread's latest message as `Thread ID: 12345-6 · Cached: yes|no`. If the
-visible prefetch has not already supplied the latest entry ID, this reads only the topic
+On an Imbox, Feed, Set Aside, Reply Later, Paper Trail, Sent, label, collection, or search
+row, `I` reports the thread's latest message as
+`Thread ID: 12345-6 · Cached: yes|no`. If the visible prefetch has not already supplied the latest entry ID, this reads only the topic
 summary; it never fetches the message body. In an open thread, `I` reports the message at
 the top of the viewport in the same form. The ordinary position/search status returns on
 the next command.
@@ -121,8 +127,8 @@ the next command.
 ## Local limits and server search
 
 `l` opens a Mutt-like **local limit**. It immediately filters metadata already loaded for
-the current box, label, collection, or search query. Terms are case-insensitive and ANDed.
-Fields are subject, sender, summary, date, labels, collections, and all. Tab and Shift+Tab
+the current box, Sent view, label, collection, or search query. Terms are case-insensitive
+and ANDed. Fields are subject, sender, summary, date, labels, collections, and all. Tab and Shift+Tab
 cycle fields while the prompt is open.
 
 A local limit does not hydrate message bodies and is not a server search. Scrolling near

@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/basecamp/hey-sdk/go/pkg/generated"
 	hey "github.com/basecamp/hey-sdk/go/pkg/hey"
 )
 
-// Page is one page of a source's postings. Cursor is whatever the next read needs to
+// Page is one page of a source's mail rows. Cursor is whatever the next read needs to
 // carry on where this page stopped — a geared_pagination cursor for a label or a
-// collection, HEY's own next_history_url for a box — and is empty at the end of the
-// list. Total is HEY's count of everything in the source, zero where it does not say.
+// collection, HEY's own next_history_url for a box — and is empty at the end of the list.
+// Total is HEY's count of everything in the source, zero where it does not say.
 type Page struct {
 	Postings []generated.Posting
 	Cursor   string
@@ -29,6 +30,8 @@ func ReadPage(ctx context.Context, client *hey.Client, source Source, cursor str
 		return readFolderPage(ctx, client, source, cursor)
 	case KindCollection:
 		return readCollectionPage(ctx, client, source, cursor)
+	case KindSent:
+		return readSentPage(ctx, client, cursor)
 	default:
 		return Page{}, fmt.Errorf("mail: source %d has no readable kind %q", source.ID, source.Kind)
 	}
@@ -118,6 +121,89 @@ func historyPageCursor(nextHistoryURL string) (string, error) {
 		return "", fmt.Errorf("mail: next_history_url %q carries no page cursor", nextHistoryURL)
 	}
 	return page, nil
+}
+
+// readSentPage turns HEY's topic index into read-only posting-shaped rows so every mail
+// list can share its rendering and thread-opening path. A topic ID is safe as the row
+// identity because Sent actions never treat it as a posting ID. The current SDK discards
+// the geared-pagination Link header, so this intentionally exposes only the first page.
+func readSentPage(ctx context.Context, client *hey.Client, cursor string) (Page, error) {
+	if cursor != "" {
+		return Page{}, fmt.Errorf("mail: Sent does not expose pages after the first")
+	}
+	result, err := client.Topics().GetSent(ctx, nil)
+	if err != nil {
+		return Page{}, err
+	}
+	if result == nil {
+		return Page{}, fmt.Errorf("mail: Sent answered no page")
+	}
+	postings := make([]generated.Posting, 0, len(result.Topics))
+	for _, topic := range result.Topics {
+		postings = append(postings, sentTopicPosting(topic))
+	}
+	return Page{Postings: postings}, nil
+}
+
+func sentTopicPosting(topic generated.Topic) generated.Posting {
+	latest := topic.LatestEntry
+	createdAt := latest.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = topic.UpdatedAt
+	}
+	if createdAt.IsZero() {
+		createdAt = topic.CreatedAt
+	}
+	creator := latest.Creator
+	if creator.Id == 0 && creator.Name == "" && creator.EmailAddress == "" {
+		creator = topic.Creator
+	}
+	alternativeSender := latest.AlternativeSenderName
+	if len(topic.Contacts) > 0 {
+		names := make([]string, 0, len(topic.Contacts))
+		for _, contact := range topic.Contacts {
+			name := contact.Name
+			if name == "" {
+				name = contact.EmailAddress
+			}
+			if name != "" {
+				names = append(names, name)
+			}
+		}
+		if len(names) > 0 {
+			alternativeSender = "To " + strings.Join(names, ", ")
+		}
+	}
+	appURL := topic.AppUrl
+	if appURL == "" {
+		appURL = fmt.Sprintf("/topics/%d", topic.Id)
+	}
+	name := topic.Name
+	if name == "" {
+		name = latest.Subject
+	}
+	visibleEntryCount := len(topic.Entries)
+	if visibleEntryCount == 0 && latest.Id != 0 {
+		visibleEntryCount = 1
+	}
+	return generated.Posting{
+		Id:                    topic.Id,
+		Kind:                  "topic",
+		AccountId:             topic.AccountId,
+		AppUrl:                appURL,
+		Name:                  name,
+		Summary:               latest.Summary,
+		Creator:               creator,
+		Contacts:              topic.Contacts,
+		AddressedContacts:     topic.Contacts,
+		AlternativeSenderName: alternativeSender,
+		CreatedAt:             createdAt,
+		UpdatedAt:             topic.UpdatedAt,
+		ActiveAt:              topic.ActiveAt,
+		Collections:           topic.Collections,
+		Seen:                  true,
+		VisibleEntryCount:     int32(visibleEntryCount),
+	}
 }
 
 func readFolderPage(ctx context.Context, client *hey.Client, source Source, cursor string) (Page, error) {

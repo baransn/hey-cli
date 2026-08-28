@@ -469,18 +469,20 @@ the form says out loud that saving replaces any formatting.
 
 ### Lists grow as the reader scrolls
 
-Every mail list — a box, a label, a collection, a search — both of The Screener's panes and
-the contact list read one page and then grow downwards. There are no page keys: the cursor
-coming within `loadMoreThreshold` of the bottom reads the page below, and so does a list the
-reader can already see the end of, which is why a first page too short to fill the window
-keeps reading until it does.
+Every paginated mail list — a box, a label, a collection, a search — both of The Screener's
+panes and the contact list read one page and then grow downwards. There are no page keys:
+the cursor coming within `loadMoreThreshold` of the bottom reads the page below, and so does
+a list the reader can already see the end of, which is why a first page too short to fill
+the window keeps reading until it does.
 
 The pages come from geared_pagination, which is not offset paging: every JSON read carries
 a `Link` header whose `page` is a cursor into the ordering, and the last page carries none.
 `listPaging` in `content.go` holds that cursor, and an empty page ends the list whatever
 cursor came with it. On the SDK side the header is what `Boxes().GetPage`,
 `Clearances().PendingPage`, `Clearances().ScreenedPage` and `Search().SearchPage` exist for —
-`Get`, `Pending`, `Screened` and `Search` throw it away.
+`Get`, `Pending`, `Screened` and `Search` throw it away. Sent is temporarily the same
+limitation: `Topics().GetSent` throws its Link header away, so the TUI can show only its
+first 25 topics until the SDK exposes that cursor.
 
 A box is the exception, and not because of the TUI: `mail.ReadPage` reads it on its own
 route, where the cursor is HEY's `next_history_url` rather than the `Link` header. What
@@ -536,10 +538,10 @@ help bar and make the next view look duplicated. Preserve both the enter and exi
 
 ### A mail source reads its own page
 
-`internal/mail` is where a box, a label and a collection stop being three endpoints and
-become one `Source` with one `ReadPage`. It follows the shape `internal/folders` and
-`internal/habit` already set: a domain package taking `client *hey.Client`, imported by
-whoever needs it.
+`internal/mail` is where a box, Sent, a label and a collection stop being separate
+endpoints and become one `Source` with one `ReadPage`. It follows the shape
+`internal/folders` and `internal/habit` already set: a domain package taking
+`client *hey.Client`, imported by whoever needs it.
 
 **A source knows what it is from the kind HEY served, never from its name.**
 `Source.BoxKind` holds `hey.BoxKindImbox` and friends, and `Coverable()` is the one place
@@ -583,11 +585,16 @@ start that again. HEY's JSON is always UTC — `ApiRequest#set_utc_timezone` set
 east of UTC.
 
 The TUI's own source of sources is `mailView.boxes []mail.Source`: HEY's boxes through
-`mail.ListedBoxSource`, then the labels and the collections as `KindFolder` and
-`KindCollection` sources. Everything downstream switches on `mail.Kind` —
-`isOrganizedMailSource` is the one predicate that asks "not one of HEY's boxes" — and
-`showsImbox` asks `Coverable()`, so the box HEY splits into sections and lets you cover is
-the one HEY says it is.
+`mail.ListedBoxSource`, the account-scoped Sent index through `mail.SentSource`, then the
+labels and collections as `KindFolder` and `KindCollection` sources. Everything downstream
+switches on `mail.Kind` — `KindSent` is the read-only topic index while `KindFolder` and
+`KindCollection` are the reader's own organization — and `showsImbox` asks `Coverable()`,
+so the box HEY splits into sections and lets you cover is the one HEY says it is. Sent comes
+from `Topics().GetSent`; until that SDK operation preserves geared pagination's `Link`
+cursor, this source ends after the first 25 topics. Its topics become posting-shaped rows
+with the topic ID only as list identity; they are never handed to a posting mutation. The
+TUI therefore offers open, reply, forward, search and navigation there, but not move,
+label, seen/unseen, Trash, Spam, ignore, selection or bulk reply.
 
 On the CLI side `collectPages` in `internal/cmd/pages.go` is the other half: `mail.ReadPage`
 answers one page, and `collectPages` decides how many pages this invocation wants from

@@ -254,10 +254,11 @@ manually launched TUIs.
 
 Navigate between Mail, Contacts, Calendar, and Journal. The context-sensitive shortcut
 bar is visible by default; press `?` to hide or restore it, and the choice is remembered.
-Mail navigation includes HEY boxes, Previously Seen (`9`), and separate Labels and
-Collections choices (`7` and `K` by default). Every list keeps going: scroll towards the
-bottom of a box, label, collection, Contacts, Screener, or server-search result and the
-next rows are read in behind you.
+Mail navigation includes HEY boxes, Sent (`8`), Previously Seen (`9`), and separate
+Labels and Collections choices (`7` and `K` by default). Every paginated list keeps going:
+scroll towards the bottom of a box, label, collection, Contacts, Screener, or a
+server-search result and the next rows are read in behind you. Sent currently shows its
+first 25 topics only.
 
 Mail, Contacts, and Screener share `j`/`k`, arrows, page and half-page movement, and
 `g`/`G`. Mail rows show one-based indices on terminals at least 48 columns wide; `;` jumps

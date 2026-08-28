@@ -1238,7 +1238,7 @@ func (v *mailView) listHeader() string {
 	if v.notice != "" {
 		lines = append(lines, v.vc.styles.title.Render(v.notice))
 	}
-	if v.liveUpdatesOver && !isOrganizedMailSource(v.currentSourceKind()) {
+	if v.liveUpdatesOver && v.currentSourceKind() == mail.KindBox {
 		message := "Not live any more"
 		if key := v.vc.keys.Primary(tuikeymap.ActionMailListReload); key != "" {
 			message += " — press " + key + " to reload"
@@ -1321,10 +1321,16 @@ func (v *mailView) HelpBindings() []helpBinding {
 		actions := []string{
 			tuikeymap.ActionMailReaderReply,
 			tuikeymap.ActionMailReaderForward,
-			tuikeymap.ActionMailReaderLabels,
-			tuikeymap.ActionMailReaderSetAside,
-			tuikeymap.ActionMailReaderPaperTrail,
-			tuikeymap.ActionMailReaderMarkUnseen,
+		}
+		if !v.showsSent() {
+			actions = append(actions,
+				tuikeymap.ActionMailReaderLabels,
+				tuikeymap.ActionMailReaderSetAside,
+				tuikeymap.ActionMailReaderPaperTrail,
+				tuikeymap.ActionMailReaderMarkUnseen,
+			)
+		}
+		actions = append(actions,
 			tuikeymap.ActionMailReaderInfo,
 			tuikeymap.ActionMailReaderPageDown,
 			tuikeymap.ActionMailReaderPageUp,
@@ -1337,7 +1343,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailReaderSearchPrevious,
 			tuikeymap.ActionMailReaderLeft,
 			tuikeymap.ActionMailReaderRight,
-		}
+		)
 		if len(v.attachments) > 0 {
 			actions = append(actions,
 				tuikeymap.ActionMailReaderPreviousAttachment,
@@ -1366,6 +1372,31 @@ func (v *mailView) HelpBindings() []helpBinding {
 	}
 	if v.bundleActive {
 		return v.helpBindings(tuikeymap.ActionMailListOpen, tuikeymap.ActionMailListInfo)
+	}
+	if v.showsSent() {
+		actions := []string{
+			tuikeymap.ActionMailListSearch,
+			tuikeymap.ActionMailListPageDown,
+			tuikeymap.ActionMailListPageUp,
+			tuikeymap.ActionMailListHalfPageDown,
+			tuikeymap.ActionMailListHalfPageUp,
+			tuikeymap.ActionMailListGotoTop,
+			tuikeymap.ActionMailListGotoLoadedBottom,
+			tuikeymap.ActionMailListJump,
+			tuikeymap.ActionMailListLimit,
+			tuikeymap.ActionMailListClearLimit,
+			tuikeymap.ActionMailListOpen,
+			tuikeymap.ActionMailListInfo,
+			tuikeymap.ActionMailListReply,
+			tuikeymap.ActionMailListForward,
+			tuikeymap.ActionMailListReload,
+			tuikeymap.ActionMailScreener,
+			tuikeymap.ActionMailListCompose,
+		}
+		if v.imboxSource() != nil {
+			actions = append(actions, tuikeymap.ActionMailPreviouslySeen)
+		}
+		return modifiersLast(v.helpBindings(actions...))
 	}
 	list := &v.postingList
 	if v.seenActive {
@@ -1595,7 +1626,7 @@ func (v *mailView) SubnavLeft() tea.Cmd {
 		return v.openPreviouslySeen()
 	case mail.KindFolder:
 		return v.openPreviouslySeen()
-	case mail.KindBox:
+	case mail.KindBox, mail.KindSent:
 		for i, boxIndex := range tabIndexes {
 			if boxIndex == v.boxIndex && i > 0 {
 				return v.switchBox(tabIndexes[i-1])
@@ -1628,7 +1659,7 @@ func (v *mailView) SubnavRight() tea.Cmd {
 	case mail.KindCollection:
 		v.openCollections()
 		return nil
-	case mail.KindBox:
+	case mail.KindBox, mail.KindSent:
 		tabIndexes := v.tabBoxIndexes()
 		for i, boxIndex := range tabIndexes {
 			if boxIndex != v.boxIndex {
@@ -1682,13 +1713,21 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 				return v.loadForwardContext(v.topicID, v.topicName)
 			}
 		case tuikeymap.ActionMailReaderLabels:
-			return v.startReaderFolderPicker()
+			if !v.showsSent() {
+				return v.startReaderFolderPicker()
+			}
 		case tuikeymap.ActionMailReaderSetAside:
-			return v.moveOpenThreadToSetAside()
+			if !v.showsSent() {
+				return v.moveOpenThreadToSetAside()
+			}
 		case tuikeymap.ActionMailReaderPaperTrail:
-			return v.moveOpenThreadToPaperTrail()
+			if !v.showsSent() {
+				return v.moveOpenThreadToPaperTrail()
+			}
 		case tuikeymap.ActionMailReaderMarkUnseen:
-			return v.markOpenThreadUnseen()
+			if !v.showsSent() {
+				return v.markOpenThreadUnseen()
+			}
 		case tuikeymap.ActionMailReaderInfo:
 			return v.showReaderMessageInfo()
 		case tuikeymap.ActionMailReaderPreviousAttachment:
@@ -1807,6 +1846,48 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 			return v.startCollectionPicker()
 		default:
 			return v.handlePostingAction(action)
+		}
+		return nil
+	}
+
+	if v.showsSent() {
+		switch action {
+		case tuikeymap.ActionMailListPrevious:
+			v.postingList.moveUp()
+		case tuikeymap.ActionMailListNext:
+			v.postingList.moveDown()
+			return v.loadMorePostingsAfterNavigation()
+		case tuikeymap.ActionMailListPageDown:
+			v.postingList.pageDown()
+			return v.loadMorePostingsAfterNavigation()
+		case tuikeymap.ActionMailListPageUp:
+			v.postingList.pageUp()
+		case tuikeymap.ActionMailListHalfPageDown:
+			v.postingList.halfPageDown()
+			return v.loadMorePostingsAfterNavigation()
+		case tuikeymap.ActionMailListHalfPageUp:
+			v.postingList.halfPageUp()
+		case tuikeymap.ActionMailListGotoTop:
+			v.postingList.moveToTop()
+		case tuikeymap.ActionMailListGotoLoadedBottom:
+			v.postingList.moveToBottom()
+			return v.loadLoadedBottomPage(false)
+		case tuikeymap.ActionMailListJump:
+			return v.openListJump()
+		case tuikeymap.ActionMailListLimit:
+			return v.openListLimit()
+		case tuikeymap.ActionMailListClearLimit:
+			v.setCurrentLimit(listLimit{})
+		case tuikeymap.ActionMailListOpen:
+			return v.openSelected()
+		case tuikeymap.ActionMailListSearch:
+			return v.startSearch()
+		case tuikeymap.ActionMailListCompose:
+			return v.startCompose()
+		case tuikeymap.ActionMailListReply, tuikeymap.ActionMailListForward:
+			return v.handlePostingAction(action)
+		case tuikeymap.ActionMailListReload:
+			return v.reloadPostings()
 		}
 		return nil
 	}
@@ -2261,6 +2342,13 @@ func (v *mailView) showsImbox() bool {
 	return source != nil && source.Coverable()
 }
 
+// showsSent reports whether the current list or open reader came from the Sent topic
+// index. Sent rows have topic IDs but no posting IDs, so posting mutations stay hidden
+// and inert there.
+func (v *mailView) showsSent() bool {
+	return v.currentSourceKind() == mail.KindSent
+}
+
 func (v *mailView) currentSourceKind() mail.Kind {
 	if source := v.currentSource(); source != nil {
 		return source.Kind
@@ -2462,11 +2550,12 @@ func (v *mailView) refreshBox(boxID int64) tea.Cmd {
 	return v.fetchBoxRefresh(v.vc.ctx, v.liveRequestID, *v.currentSource())
 }
 
-// showsBox reports whether the list on screen is that box's. Labels and collections page
-// through their own feeds, and a change that names no box stands for every actual box.
+// showsBox reports whether the list on screen is that box's. Sent, labels and collections
+// page through their own feeds, and a change that names no box stands for every actual
+// box.
 func (v *mailView) showsBox(boxID int64) bool {
 	source := v.currentSource()
-	if source == nil || isOrganizedMailSource(source.Kind) {
+	if source == nil || source.Kind != mail.KindBox {
 		return false
 	}
 	return boxID == AnyBoxChanged || boxID == source.ID
@@ -3203,6 +3292,9 @@ func (v *mailView) markPostingUnseen(request unseenRequest) tea.Cmd {
 }
 
 func (v *mailView) openThreadPostingID() int64 {
+	if v.showsSent() {
+		return 0
+	}
 	if v.topicPostingID != 0 {
 		return v.topicPostingID
 	}
@@ -3635,6 +3727,9 @@ func (v *mailView) imboxSource() *mail.Source {
 }
 
 func (v *mailView) handlePostingAction(key string) tea.Cmd {
+	if v.showsSent() && key != tuikeymap.ActionMailListReply && key != tuikeymap.ActionMailListForward {
+		return nil
+	}
 	boxID := v.currentBoxID()
 	postingIDs := v.postingList.selectedIDs()
 	if !v.seenActive && key == tuikeymap.ActionMailListSeen && len(postingIDs) > 0 {
@@ -3751,10 +3846,10 @@ func (v *mailView) boxMoveEffect() postingActionEffect {
 	if v.seenActive {
 		return postingActionRemove
 	}
-	if isOrganizedMailSource(v.currentSourceKind()) {
-		return postingActionNone
+	if v.currentSourceKind() == mail.KindBox {
+		return postingActionRemove
 	}
-	return postingActionRemove
+	return postingActionNone
 }
 
 // movesOutOfCurrentBox reports whether a key that files a thread somewhere would move it
@@ -3864,10 +3959,11 @@ func (v *mailView) fetchSources(requestID uint64) tea.Cmd {
 		if result != nil {
 			sdkBoxes = *result
 		}
-		sources := make([]mail.Source, 0, len(sdkBoxes))
+		sources := make([]mail.Source, 0, len(sdkBoxes)+1)
 		for _, box := range sdkBoxes {
 			sources = append(sources, mail.ListedBoxSource(box))
 		}
+		sources = append(sources, mail.SentSource())
 
 		folders, folderErr := internalfolders.List(v.vc.ctx, v.vc.sdk)
 		if folderErr == nil {

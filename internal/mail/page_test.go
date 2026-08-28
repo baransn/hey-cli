@@ -138,6 +138,44 @@ func TestReadPageReadsACollectionsGearedCursor(t *testing.T) {
 	}
 }
 
+func TestReadPageReadsSentTopicsAsReadOnlyRows(t *testing.T) {
+	var path, query string
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path, query = r.URL.Path, r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"title":"Sent","topics":[{"id":301,"account_id":9,"name":"Quarterly planning","app_url":"/topics/301","contacts":[{"id":21,"name":"Alice"},{"id":22,"name":"Bob"}],"latest_entry":{"id":401,"summary":"The agenda is attached.","created_at":"2026-08-28T09:00:00Z","creator":{"id":10,"name":"Baran"}},"updated_at":"2026-08-28T09:00:00Z"}]}`)
+	})
+
+	page, err := ReadPage(context.Background(), client, SentSource(), "")
+	if err != nil {
+		t.Fatalf("read page: %v", err)
+	}
+	if path != "/topics/sent.json" || query != "" {
+		t.Errorf("request = %s?%s", path, query)
+	}
+	if len(page.Postings) != 1 || page.Cursor != "" || page.Total != 0 {
+		t.Fatalf("page = %+v", page)
+	}
+	posting := page.Postings[0]
+	if posting.Id != 301 || posting.AppUrl != "/topics/301" || posting.Name != "Quarterly planning" || posting.Summary != "The agenda is attached." {
+		t.Errorf("Sent row = %+v", posting)
+	}
+	if !posting.Seen || posting.AlternativeSenderName != "To Alice, Bob" || posting.Creator.Name != "Baran" {
+		t.Errorf("Sent row presentation = %+v", posting)
+	}
+}
+
+func TestReadPageDoesNotPretendSentCanContinuePastTheFirstPage(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL)
+	})
+
+	_, err := ReadPage(context.Background(), client, SentSource(), "cursor-2")
+	if err == nil || !strings.Contains(err.Error(), "does not expose pages after the first") {
+		t.Fatalf("error = %v, want the first-page limit", err)
+	}
+}
+
 // The seen route hands out a next_history_url naming /imbox, but its cursor belongs to
 // the seen ordering: the next page is read from the seen route again, never from the box.
 func TestReadSeenPageStaysOnTheSeenRoute(t *testing.T) {

@@ -64,6 +64,7 @@ func (v *mailView) handleBoxShortcut(key string) tea.Cmd {
 	actions := map[string]string{
 		"1": tuikeymap.ActionMailBoxImbox,
 		"2": tuikeymap.ActionMailBoxFeed,
+		"8": tuikeymap.ActionMailSent,
 		"9": tuikeymap.ActionMailPreviouslySeen,
 	}
 	return v.handleNavigationAction(actions[key])
@@ -1225,6 +1226,7 @@ func TestMailViewMovePickerMovesToSelectedBox(t *testing.T) {
 		{Kind: mail.KindBox, ID: 4, BoxKind: hey.BoxKindLater, Name: "Reply Later"},
 		{Kind: mail.KindBox, ID: 5, BoxKind: hey.BoxKindTrail, Name: "Paper Trail"},
 		{Kind: mail.KindBox, ID: 6, BoxKind: hey.BoxKindBubbleUp, Name: "Bubble Up"},
+		mail.SentSource(),
 	}
 
 	if cmd := v.HandleContentKey(keyPress("m")); cmd != nil {
@@ -1238,7 +1240,7 @@ func TestMailViewMovePickerMovesToSelectedBox(t *testing.T) {
 	}
 	if view := v.View(); !strings.Contains(view, "Move thread") || !strings.Contains(view, "marks the thread as seen") {
 		t.Errorf("move picker does not use thread terminology: %q", view)
-	} else if strings.Contains(view, "Bubble Up") || strings.Contains(view, "\n  Imbox") {
+	} else if strings.Contains(view, "Bubble Up") || strings.Contains(view, "Sent") || strings.Contains(view, "\n  Imbox") {
 		t.Errorf("move picker offered an ineligible destination: %q", view)
 	}
 
@@ -1333,6 +1335,8 @@ func TestMailViewLoadsFolderSourcesAndPostings(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[{"title":"Labels","menu_items":[{"title":"All Labels","app_url":"/folders"},{"title":"Receipts","app_url":"/folders/12"}]}]}`))
 		case "/collections.json":
 			_, _ = w.Write([]byte(`[]`))
+		case "/topics/sent.json":
+			_, _ = w.Write([]byte(`{"title":"Sent","topics":[]}`))
 		case "/folders/12.json":
 			_, _ = w.Write([]byte(`{"id":12,"name":"Receipts","postings":[{"id":100,"kind":"topic","summary":"Hotel receipt","folders":[{"id":12,"name":"Receipts"}]}]}`))
 		default:
@@ -1354,12 +1358,17 @@ func TestMailViewLoadsFolderSourcesAndPostings(t *testing.T) {
 	if !consumed || postingsCmd == nil {
 		t.Fatal("folder sources should be loaded and start the first mailbox request")
 	}
-	if len(v.boxes) != 2 || v.boxes[1].Kind != mail.KindFolder || v.boxes[1].Name != "Receipts" {
+	if len(v.boxes) != 3 || v.boxes[1].Kind != mail.KindSent || v.boxes[2].Kind != mail.KindFolder || v.boxes[2].Name != "Receipts" {
 		t.Fatalf("mail sources = %+v", v.boxes)
 	}
 
+	sentLoaded, ok := runCmd(v.SubnavRight()).(postingsLoadedMsg)
+	if !ok || sentLoaded.err != nil || v.currentSourceKind() != mail.KindSent {
+		t.Fatalf("moving right from Imbox did not read Sent: %#v", sentLoaded)
+	}
+	v.Update(sentLoaded)
 	if cmd := v.SubnavRight(); cmd == nil || !v.seenActive {
-		t.Fatal("moving right past the last box should land on Previously Seen")
+		t.Fatal("moving right past Sent should land on Previously Seen")
 	}
 	if cmd := v.SubnavRight(); cmd != nil || labelsModal(v) == nil {
 		t.Fatal("moving right past Previously Seen should open the Labels picker")
@@ -1412,6 +1421,7 @@ func TestMailViewFolderGrowsAsTheReaderScrolls(t *testing.T) {
 	vc.sdk = client
 	v := newMailView(vc)
 	v.Update(runCmd(v.Init()))
+	v.SubnavRight() // Sent
 	v.SubnavRight() // Previously Seen
 	v.SubnavRight() // Labels
 	first := runCmd(v.HandleContentKey(keyPress("enter"))).(postingsLoadedMsg)
@@ -1528,6 +1538,77 @@ func TestMailViewReadsTheFeedOnItsOwnRoute(t *testing.T) {
 	}
 }
 
+func TestMailViewSentTabShowsFirstPageAndKeepsPostingActionsReadOnly(t *testing.T) {
+	var reads []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads = append(reads, r.URL.Path+"?"+r.URL.Query().Get("page"))
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/topics/sent.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"title":"Sent","topics":[{"id":701,"name":"Quarterly planning","app_url":"/topics/701","contacts":[{"id":21,"name":"Alice"}],"latest_entry":{"id":801,"summary":"The agenda is attached.","created_at":"2026-08-28T09:00:00Z","creator":{"id":10,"name":"Baran"}}}]}`))
+	}))
+	t.Cleanup(server.Close)
+
+	vc := testVC()
+	vc.sdk = hey.NewClient(&hey.Config{BaseURL: server.URL}, &hey.StaticTokenProvider{Token: "test-token"}, hey.WithMaxRetries(0))
+	v := newMailView(vc)
+	v.Resize(vc.width, vc.height)
+	v.boxes = orderBoxes(append(testBoxes(), mail.SentSource()))
+
+	items, _, _, _ := v.SubnavItems()
+	if len(items) < 2 || items[len(items)-2].label != "Sent" || items[len(items)-2].shortcut != "8" || items[len(items)-1].label != "Previously Seen" {
+		t.Fatalf("mail navigation items = %+v", items)
+	}
+	first, ok := runCmd(v.handleBoxShortcut("8")).(postingsLoadedMsg)
+	if !ok || first.err != nil {
+		t.Fatalf("Sent shortcut returned %#v", first)
+	}
+	more, consumed := v.Update(first)
+	if !consumed || more != nil || v.currentSourceKind() != mail.KindSent {
+		t.Fatalf("Sent first page = consumed:%v more:%v source:%q", consumed, more != nil, v.currentSourceKind())
+	}
+	if len(v.postingList.postings) != 1 {
+		t.Fatalf("Sent postings = %+v", v.postingList.postings)
+	}
+	posting := v.postingList.postings[0]
+	if posting.ID != 701 || posting.TopicID != 701 || posting.Name != "Quarterly planning" || posting.AlternativeSenderName != "To Alice" || !posting.Seen {
+		t.Errorf("Sent posting = %+v", posting)
+	}
+
+	if strings.Join(reads, ",") != "/topics/sent.json?" {
+		t.Errorf("Sent reads = %v", reads)
+	}
+
+	for _, key := range []string{"space", "b", "m", "y", "Y", "u", "i", "R", "a", "d", "p", "t", "s", "-", "+"} {
+		if cmd := v.HandleContentKey(keyPress(key)); cmd != nil {
+			t.Errorf("posting action %q returned a command in Sent", key)
+		}
+		if hasHelpBinding(v.HelpBindings(), key) {
+			t.Errorf("posting action %q appeared in Sent help", key)
+		}
+	}
+	if v.modal != nil || v.postingList.selectedCount() != 0 || len(reads) != 1 {
+		t.Errorf("Sent action state = modal:%T selected:%d reads:%v", v.modal, v.postingList.selectedCount(), reads)
+	}
+	if v.showsBox(AnyBoxChanged) {
+		t.Error("Sent claimed a live box doorbell")
+	}
+
+	v.inThread = true
+	v.topicID = 701
+	v.topicPostingID = 701
+	for _, key := range []string{"y", "a", "p", "u"} {
+		if cmd := v.HandleContentKey(keyPress(key)); cmd != nil {
+			t.Errorf("reader posting action %q returned a command in Sent", key)
+		}
+		if hasHelpBinding(v.HelpBindings(), key) {
+			t.Errorf("reader posting action %q appeared in Sent help", key)
+		}
+	}
+}
+
 func TestMailViewReadsOnOnlyAsTheCursorNearsTheBottom(t *testing.T) {
 	v := mailWithPostings()
 	v.postingList.hideSeenState = true
@@ -1608,7 +1689,7 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 
 	failed := runCmd(v.Init()).(mailSourcesLoadedMsg)
 	firstPostings, consumed := v.Update(failed)
-	if !consumed || firstPostings == nil || len(v.boxes) != 1 || v.folderDiscoveryErr == "" {
+	if !consumed || firstPostings == nil || len(v.boxes) != 2 || v.boxes[1].Kind != mail.KindSent || v.folderDiscoveryErr == "" {
 		t.Fatalf("folder failure state = consumed:%v command:%v sources:%+v error:%q", consumed, firstPostings != nil, v.boxes, v.folderDiscoveryErr)
 	}
 	if !strings.Contains(v.notice, "press y to retry") {
@@ -1622,7 +1703,7 @@ func TestMailViewFolderDiscoveryFailurePreservesMailAndRetries(t *testing.T) {
 	}
 	recovered := runCmd(retry).(mailSourcesLoadedMsg)
 	v.Update(recovered)
-	if v.folderDiscoveryErr != "" || len(v.boxes) != 2 || v.boxes[1].Name != "Receipts" {
+	if v.folderDiscoveryErr != "" || len(v.boxes) != 3 || v.boxes[1].Kind != mail.KindSent || v.boxes[2].Name != "Receipts" {
 		t.Errorf("recovered sources = %+v error=%q", v.boxes, v.folderDiscoveryErr)
 	}
 	if v.notice != "" {
