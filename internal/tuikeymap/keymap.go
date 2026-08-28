@@ -102,6 +102,7 @@ const (
 	ActionMailListClearLimit       = "mail.list.clear_limit"
 	ActionMailListSelectAll        = "mail.list.select_all"
 	ActionMailListOpen             = "mail.list.open"
+	ActionMailListInfo             = "mail.list.info"
 	ActionMailListSearch           = "mail.list.search"
 	ActionMailListCompose          = "mail.list.compose"
 	ActionMailListSelect           = "mail.list.select"
@@ -146,6 +147,7 @@ const (
 	ActionMailReaderSetAside           = "mail.reader.set_aside"
 	ActionMailReaderPaperTrail         = "mail.reader.paper_trail"
 	ActionMailReaderMarkUnseen         = "mail.reader.mark_unseen"
+	ActionMailReaderInfo               = "mail.reader.info"
 	ActionMailReaderPreviousAttachment = "mail.reader.previous_attachment"
 	ActionMailReaderNextAttachment     = "mail.reader.next_attachment"
 	ActionMailReaderSaveAttachment     = "mail.reader.save_attachment"
@@ -328,6 +330,7 @@ const (
 	ActionMailLimitNextField               = "mail.limit_form.next_field"
 	ActionMailLimitPreviousField           = "mail.limit_form.previous_field"
 	ActionMailLimitApply                   = "mail.limit_form.apply"
+	ActionMailJumpNextMode                 = "mail.jump_form.next_mode"
 	ActionMailJumpSubmit                   = "mail.jump_form.submit"
 
 	ActionContactsFormNextField           = "contacts.form.next_field"
@@ -422,6 +425,7 @@ var actions = []Action{
 	{Name: ActionMailListClearLimit, Context: ContextMailList, Description: "clear limit", Defaults: []string{}},
 	{Name: ActionMailListSelectAll, Context: ContextMailList, Description: "select all limited mail", Defaults: []string{"L"}},
 	{Name: ActionMailListOpen, Context: ContextMailList, Description: "open", Defaults: []string{"enter"}},
+	{Name: ActionMailListInfo, Context: ContextMailList, Description: "message info", Defaults: []string{"I"}},
 	{Name: ActionMailListSearch, Context: ContextMailList, Description: "search", Defaults: []string{"/"}},
 	{Name: ActionMailListCompose, Context: ContextMailList, Description: "compose", Defaults: []string{"c"}},
 	{Name: ActionMailListSelect, Context: ContextMailList, Description: "select", Defaults: []string{"space"}},
@@ -466,6 +470,7 @@ var actions = []Action{
 	{Name: ActionMailReaderSetAside, Context: ContextMailReader, Description: "set aside", Defaults: []string{"a"}},
 	{Name: ActionMailReaderPaperTrail, Context: ContextMailReader, Description: "paper trail", Defaults: []string{"p"}},
 	{Name: ActionMailReaderMarkUnseen, Context: ContextMailReader, Description: "mark unseen", Defaults: []string{"u"}},
+	{Name: ActionMailReaderInfo, Context: ContextMailReader, Description: "message info", Defaults: []string{"I"}},
 	{Name: ActionMailReaderPreviousAttachment, Context: ContextMailReader, Description: "previous attachment", Defaults: []string{"["}},
 	{Name: ActionMailReaderNextAttachment, Context: ContextMailReader, Description: "next attachment", Defaults: []string{"]"}},
 	{Name: ActionMailReaderSaveAttachment, Context: ContextMailReader, Description: "save attachment", Defaults: []string{"s"}},
@@ -620,6 +625,7 @@ var actions = []Action{
 	{Name: ActionMailLimitNextField, Context: ContextMailLimitForm, Description: "next field", Defaults: []string{"tab"}},
 	{Name: ActionMailLimitPreviousField, Context: ContextMailLimitForm, Description: "previous field", Defaults: []string{"shift+tab"}},
 	{Name: ActionMailLimitApply, Context: ContextMailLimitForm, Description: "apply", Defaults: []string{"enter"}},
+	{Name: ActionMailJumpNextMode, Context: ContextMailJumpForm, Description: "switch destination", Defaults: []string{"tab"}},
 	{Name: ActionMailJumpSubmit, Context: ContextMailJumpForm, Description: "jump", Defaults: []string{"enter"}},
 
 	{Name: ActionContactsFormNextField, Context: ContextContactsForm, Description: "next field", Defaults: []string{"tab", "enter"}},

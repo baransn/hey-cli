@@ -91,6 +91,7 @@ The message reader follows less-like defaults:
 - `g` and `G`: top and bottom
 - `/`, then `n`/`N`: search within the loaded thread
 - `h`/`left` and `l`/`right`: horizontal movement when needed
+- `I`: show the current message's thread ID and cache state in the status bar
 - `y`: manage labels for the open thread
 - `a`, `p`, and `u`: move the open thread to Set Aside, move it to Paper Trail, or return
   it to the Imbox as unseen
@@ -102,9 +103,20 @@ Mail, Contacts, and Screener lists use Mutt/Vim-like navigation where meaningful
 - `ctrl+d`/`ctrl+u`: half a rendered page
 - `g`: first loaded row
 - `G`: last loaded row; at the loaded end, another press reads at most one more page
+- `I`: show the selected thread's latest message ID and cache state
 
 In a mail list, `;` jumps to a one-based visible index. A jump may fetch more rows but is
-bounded to ten pages per attempt. Repeating the jump resumes it.
+bounded to ten pages per attempt. Repeating the jump resumes it. While the prompt is open,
+Tab switches to direct thread-ID navigation. A message's thread ID is
+`<topic-id>-<entry-id>`; for example, `;`, Tab, `12345-6`, Enter opens thread `12345` at
+message `6` without walking the current list.
+
+On an Imbox, Feed, Set Aside, Reply Later, Paper Trail, label, collection, or search row,
+`I` reports the thread's latest message as `Thread ID: 12345-6 · Cached: yes|no`. If the
+visible prefetch has not already supplied the latest entry ID, this reads only the topic
+summary; it never fetches the message body. In an open thread, `I` reports the message at
+the top of the viewport in the same form. The ordinary position/search status returns on
+the next command.
 
 ## Local limits and server search
 

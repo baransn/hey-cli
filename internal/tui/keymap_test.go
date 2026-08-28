@@ -44,6 +44,42 @@ func TestMailReaderRemapTriggersActionAndRetiresOldKey(t *testing.T) {
 	}
 }
 
+func TestMailReaderInfoRemapDrivesStatusAndHelp(t *testing.T) {
+	v := newMailView(testVC())
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailReaderInfo: {"z"},
+	})
+	v.inThread = true
+	v.topicID = 100
+	v.entries = []mail.Entry{{ID: 501, Creator: mail.Contact{Name: "Jane Doe"}}}
+	v.rebuildTopicContent()
+
+	v.HandleContentKey(keyPress("I"))
+	if strings.Contains(v.Status(), "Thread ID:") {
+		t.Error("the retired reader info key still changed status")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if !strings.Contains(v.Status(), "Thread ID: 100-501") || !hasHelpBinding(v.HelpBindings(), "z") {
+		t.Errorf("remapped reader info = status:%q help:%v", v.Status(), v.HelpBindings())
+	}
+}
+
+func TestMailListInfoRemapDrivesStatusAndHelp(t *testing.T) {
+	v := mailWithPostings()
+	v.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailListInfo: {"z"},
+	})
+
+	v.HandleContentKey(keyPress("I"))
+	if strings.Contains(v.Status(), "Thread ID:") {
+		t.Error("the retired list info key still changed status")
+	}
+	v.HandleContentKey(keyPress("z"))
+	if !strings.Contains(v.Status(), "Thread ID:") || !hasHelpBinding(v.HelpBindings(), "z") {
+		t.Errorf("remapped list info = status:%q help:%v", v.Status(), v.HelpBindings())
+	}
+}
+
 func TestMailListRemapAddsAlias(t *testing.T) {
 	keys := remappedKeys(t, map[string][]string{
 		tuikeymap.ActionMailListCompose: {"c", "x"},

@@ -3,9 +3,11 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/basecamp/hey-cli/internal/htmlutil"
 	"github.com/basecamp/hey-cli/internal/mail"
 	"github.com/basecamp/hey-cli/internal/tuikeymap"
 )
@@ -37,6 +39,76 @@ func TestMailListJumpPromptLandsOnALoadedIndex(t *testing.T) {
 	}
 	if view.postingList.cursor != 3 || view.postingList.selectedPosting().ID != 4 {
 		t.Errorf("jump landed at cursor %d posting %+v, want visible index 4", view.postingList.cursor, view.postingList.selectedPosting())
+	}
+}
+
+func TestMailListJumpTabNavigatesToAThreadMessageID(t *testing.T) {
+	view, _ := mailWithTestServer(t, http.StatusNoContent)
+	view.HandleContentKey(keyPress(";"))
+	form := modalOf[*listJumpForm](view)
+
+	view.HandleContentKey(keyPress("tab"))
+	if form.mode != listJumpByThreadID || !strings.Contains(stripANSI(view.CommandLine()), "Thread ID:") {
+		t.Fatalf("tab did not switch the jump prompt to thread IDs: mode=%d line=%q", form.mode, stripANSI(view.CommandLine()))
+	}
+	for _, key := range []string{"1", "0", "0", "-", "5", "0", "1"} {
+		view.HandleContentKey(keyPress(key))
+	}
+	if form.input.Value() != "100-501" {
+		t.Fatalf("thread ID input = %q", form.input.Value())
+	}
+
+	loaded, ok := runCmd(view.HandleContentKey(keyPress("enter"))).(topicLoadedMsg)
+	if !ok || loaded.err != nil {
+		t.Fatalf("thread ID navigation returned %#v", loaded)
+	}
+	if loaded.topicID != 100 || loaded.targetEntryID != 501 {
+		t.Fatalf("loaded destination = thread %d message %d", loaded.topicID, loaded.targetEntryID)
+	}
+	view.Update(loaded)
+	if !view.inThread || view.topicID != 100 || view.currentReaderEntry().ID != 501 {
+		t.Fatalf("thread ID did not open its message: open=%v topic=%d entry=%+v", view.inThread, view.topicID, view.currentReaderEntry())
+	}
+}
+
+func TestMailListThreadIDJumpValidatesTheCompoundID(t *testing.T) {
+	view := mailWithPostings()
+	view.HandleContentKey(keyPress(";"))
+	view.HandleContentKey(keyPress("tab"))
+	form := modalOf[*listJumpForm](view)
+
+	form.input.SetValue("100")
+	view.HandleContentKey(keyPress("enter"))
+	if modalOf[*listJumpForm](view) == nil || !strings.Contains(form.status, "12345-6") {
+		t.Fatalf("incomplete thread ID closed the prompt: %q", form.status)
+	}
+	form.input.SetValue("100-0")
+	view.HandleContentKey(keyPress("enter"))
+	if modalOf[*listJumpForm](view) == nil || !strings.Contains(form.status, "12345-6") {
+		t.Fatalf("non-positive message ID closed the prompt: %q", form.status)
+	}
+
+	form.input.SetValue("")
+	view.HandleContentKey(keyPress("-"))
+	if form.input.Value() != "" || !strings.Contains(form.status, "one hyphen") {
+		t.Errorf("invalid thread ID character = value:%q status:%q", form.input.Value(), form.status)
+	}
+}
+
+func TestThreadIDJumpRevealsTheNamedMessage(t *testing.T) {
+	view := newMailView(testVC())
+	view.Resize(80, 5)
+	entries := []mail.Entry{
+		{ID: 5, Creator: mail.Contact{Name: "Maria Gonzalez"}, Body: htmlutil.ToMarkdown(strings.Repeat("<p>First message body.</p>", 20))},
+		{ID: 6, Creator: mail.Contact{Name: "Sam Rivera"}, Body: htmlutil.ToMarkdown("<p>Second message body.</p>")},
+	}
+
+	view.openLoadedTopic(topicLoadedMsg{topicID: 12345, targetEntryID: 6, entries: entries, complete: true})
+	if want := view.entryOffsets[1]; view.topicViewport.YOffset() != want {
+		t.Errorf("message offset = %d, want %d", view.topicViewport.YOffset(), want)
+	}
+	if current := view.currentReaderEntry(); current == nil || current.ID != 6 {
+		t.Errorf("current message = %+v, want 6", current)
 	}
 }
 
@@ -372,6 +444,24 @@ func TestMailListJumpWorksForBoxesLabelsAndCollections(t *testing.T) {
 				t.Errorf("%s jump selected %+v", source.Kind, selected)
 			}
 		})
+	}
+}
+
+func TestMailListThreadIDModeRemapUpdatesRoutingAndHelp(t *testing.T) {
+	view := mailWithPostings()
+	view.vc.keys = remappedKeys(t, map[string][]string{
+		tuikeymap.ActionMailJumpNextMode: {"insert"},
+	})
+	view.HandleContentKey(keyPress(";"))
+	form := modalOf[*listJumpForm](view)
+
+	view.HandleContentKey(keyPress("tab"))
+	if form.mode != listJumpByIndex {
+		t.Error("retired tab binding changed jump mode")
+	}
+	view.HandleContentKey(keyPress("insert"))
+	if form.mode != listJumpByThreadID || !hasHelpBinding(form.helpBindings(view), "insert") {
+		t.Errorf("remapped mode action = mode:%d help:%v", form.mode, form.helpBindings(view))
 	}
 }
 

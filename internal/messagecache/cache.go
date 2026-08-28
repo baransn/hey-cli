@@ -88,6 +88,17 @@ func (r *Reader) Message(ctx context.Context, accountID, messageID int64, fetch 
 	return r.cache.Message(ctx, namespace, messageID, fetch)
 }
 
+// Cached reports whether one unexpired message is in the cache without fetching it.
+// Expired and corrupt entries are removed through the same locked, bounded read as a
+// normal Message call.
+func (r *Reader) Cached(accountID, messageID int64) (bool, error) {
+	namespace, err := NewNamespace(r.server, accountID)
+	if err != nil {
+		return false, err
+	}
+	return r.cache.Cached(namespace, messageID)
+}
+
 func canonicalServer(baseURL string) (string, error) {
 	parsed, err := url.Parse(baseURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -201,6 +212,21 @@ func New(options Options) (*Cache, error) {
 
 // Path is the directory containing message cache entries.
 func (c *Cache) Path() string { return c.root }
+
+// Cached reports whether one unexpired message is in the cache without fetching it.
+func (c *Cache) Cached(namespace Namespace, messageID int64) (bool, error) {
+	if namespace.digest == "" {
+		return false, errors.New("message cache namespace is empty")
+	}
+	if messageID <= 0 {
+		return false, errors.New("message cache message ID must be positive")
+	}
+	if c.maxBytes == 0 {
+		return false, nil
+	}
+	_, _, found, err := c.read(namespace, messageID)
+	return found, err
+}
 
 // Message returns a cached message or calls fetch on a miss. Cache read/write failures
 // are deliberately swallowed after being counted: fetched mail remains usable.

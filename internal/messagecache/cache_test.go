@@ -95,6 +95,32 @@ func TestMessageHitAvoidsASecondFetchAcrossSources(t *testing.T) {
 	}
 }
 
+func TestCachedInspectsAnEntryWithoutFetchingIt(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
+	cache := newTestCache(t, clock, 1<<20)
+	ns := namespace(t, "https://app.hey.com", 42)
+
+	if cached, err := cache.Cached(ns, 7); err != nil || cached {
+		t.Fatalf("empty cache = cached:%v err:%v", cached, err)
+	}
+	if _, _, err := cache.Message(t.Context(), ns, 7, func(context.Context) (*generated.Message, error) {
+		return fetchedMessage(7, "cached body"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cached, err := cache.Cached(ns, 7); err != nil || !cached {
+		t.Fatalf("filled cache = cached:%v err:%v", cached, err)
+	}
+
+	clock.Advance(30*24*time.Hour + time.Nanosecond)
+	if cached, err := cache.Cached(ns, 7); err != nil || cached {
+		t.Fatalf("expired cache = cached:%v err:%v", cached, err)
+	}
+	if cache.Metrics().Fetches != 1 {
+		t.Errorf("inspection fetched a message: metrics=%+v", cache.Metrics())
+	}
+}
+
 func TestNamespaceIsolatesAccountsAndServers(t *testing.T) {
 	clock := &fakeClock{now: time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)}
 	cache := newTestCache(t, clock, 1<<20)

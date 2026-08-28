@@ -2,9 +2,11 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
@@ -91,15 +93,17 @@ type postingsRefreshedMsg struct {
 }
 
 type topicLoadedMsg struct {
-	requestID   uint64
-	boxID       int64
-	topicID     int64
-	topic       *generated.Topic
-	postingID   int64
-	title       string
-	entries     []mail.Entry
-	attachments []messageAttachment
-	images      [][]byte
+	requestID     uint64
+	boxID         int64
+	topicID       int64
+	topic         *generated.Topic
+	postingID     int64
+	targetEntryID int64
+	accountID     int64
+	title         string
+	entries       []mail.Entry
+	attachments   []messageAttachment
+	images        [][]byte
 	// notice says what the read did not get, or is empty; complete is whether it got
 	// everything — every entry in the index, every body within the limits.
 	notice   string
@@ -110,6 +114,37 @@ type topicLoadedMsg struct {
 type topicImagesLoadedMsg struct {
 	topicID int64
 	images  [][]byte
+}
+
+type messageInfoLoadedMsg struct {
+	topicID int64
+	entryID int64
+	cached  bool
+	err     error
+}
+
+type listMessageInfoLoadedMsg struct {
+	postingID int64
+	topicID   int64
+	entryID   int64
+	cached    bool
+	err       error
+}
+
+type readerMessageInfo struct {
+	entryID  int64
+	checking bool
+	cached   bool
+	err      error
+}
+
+type listMessageInfo struct {
+	postingID int64
+	topicID   int64
+	entryID   int64
+	checking  bool
+	cached    bool
+	err       error
 }
 
 type searchResultsLoadedMsg struct {
@@ -330,6 +365,7 @@ type mailView struct {
 	topicContent             string
 	topicID                  int64
 	topicPostingID           int64
+	topicAccountID           int64
 	topicName                string
 	topicFolders             []mail.Folder
 	openedThreadReturnPlace  threadReturnPlace
@@ -347,6 +383,8 @@ type mailView struct {
 	readerQuery              string
 	readerMatches            []readerMatch
 	readerMatchIndex         int
+	readerInfo               readerMessageInfo
+	listInfo                 listMessageInfo
 
 	modal                  modal                          // the form or picker over the list, and the only one there can be
 	jump                   listJump                       // the bounded index fetch, which captures input until it lands or stops
@@ -703,6 +741,27 @@ func (v *mailView) Update(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		return v.appendTopicImages(msg.images), true
+
+	case messageInfoLoadedMsg:
+		if !v.inThread || msg.topicID != v.topicID || msg.entryID != v.readerInfo.entryID {
+			return nil, true
+		}
+		v.readerInfo.checking = false
+		v.readerInfo.cached = msg.cached
+		v.readerInfo.err = msg.err
+		return nil, true
+
+	case listMessageInfoLoadedMsg:
+		selected := v.currentListPosting()
+		if v.inThread || selected == nil || selected.ID != msg.postingID ||
+			msg.postingID != v.listInfo.postingID || msg.topicID != v.listInfo.topicID {
+			return nil, true
+		}
+		v.listInfo.entryID = msg.entryID
+		v.listInfo.checking = false
+		v.listInfo.cached = msg.cached
+		v.listInfo.err = msg.err
+		return nil, true
 
 	case replyContextLoadedMsg:
 		if msg.boxID != v.currentBoxID() {
@@ -1266,6 +1325,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 			tuikeymap.ActionMailReaderSetAside,
 			tuikeymap.ActionMailReaderPaperTrail,
 			tuikeymap.ActionMailReaderMarkUnseen,
+			tuikeymap.ActionMailReaderInfo,
 			tuikeymap.ActionMailReaderPageDown,
 			tuikeymap.ActionMailReaderPageUp,
 			tuikeymap.ActionMailReaderHalfPageDown,
@@ -1291,6 +1351,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 	if v.searchActive {
 		return modifiersLast(v.helpBindings(
 			tuikeymap.ActionMailListOpen,
+			tuikeymap.ActionMailListInfo,
 			tuikeymap.ActionMailListSearch,
 			tuikeymap.ActionMailListPageDown,
 			tuikeymap.ActionMailListPageUp,
@@ -1304,7 +1365,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 		))
 	}
 	if v.bundleActive {
-		return v.helpBindings(tuikeymap.ActionMailListOpen)
+		return v.helpBindings(tuikeymap.ActionMailListOpen, tuikeymap.ActionMailListInfo)
 	}
 	list := &v.postingList
 	if v.seenActive {
@@ -1316,6 +1377,7 @@ func (v *mailView) HelpBindings() []helpBinding {
 	}
 	actions := []string{
 		tuikeymap.ActionMailListOpen,
+		tuikeymap.ActionMailListInfo,
 		tuikeymap.ActionMailListSelect,
 		tuikeymap.ActionMailListBulkReply,
 		tuikeymap.ActionMailListReply,
@@ -1589,6 +1651,7 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 	v.notice = ""
 	v.jumpStatus = ""
 	v.jumpStatusTarget = 0
+	v.listInfo = listMessageInfo{}
 
 	if v.jump.active {
 		if msg.Key().Code == tea.KeyEscape {
@@ -1608,6 +1671,7 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 	}
 
 	if v.inThread {
+		v.readerInfo = readerMessageInfo{}
 		switch v.vc.keys.Action(tuikeymap.ContextMailReader, msg.String()) {
 		case tuikeymap.ActionMailReaderReply:
 			if v.topicID != 0 {
@@ -1625,6 +1689,8 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 			return v.moveOpenThreadToPaperTrail()
 		case tuikeymap.ActionMailReaderMarkUnseen:
 			return v.markOpenThreadUnseen()
+		case tuikeymap.ActionMailReaderInfo:
+			return v.showReaderMessageInfo()
 		case tuikeymap.ActionMailReaderPreviousAttachment:
 			v.moveAttachmentCursor(-1)
 		case tuikeymap.ActionMailReaderNextAttachment:
@@ -1666,6 +1732,9 @@ func (v *mailView) HandleContentKey(msg tea.KeyPressMsg) (cmd tea.Cmd) {
 	}
 
 	action := v.vc.keys.Action(tuikeymap.ContextMailList, msg.String())
+	if action == tuikeymap.ActionMailListInfo {
+		return v.showListMessageInfo()
+	}
 	if v.searchActive {
 		switch action {
 		case tuikeymap.ActionMailListPrevious:
@@ -1826,6 +1895,9 @@ func (v *mailView) Status() string {
 		if v.topicContent == "" {
 			return ""
 		}
+		if v.readerInfo.entryID != 0 {
+			return truncateToWidth(v.readerMessageInfoStatus(), max(v.vc.width, 1))
+		}
 		position := "Top"
 		if v.topicViewport.AtBottom() {
 			position = "Bot"
@@ -1849,6 +1921,9 @@ func (v *mailView) Status() string {
 		loadingMore = v.searchLoadingMore
 	} else if v.currentSource() == nil {
 		return ""
+	}
+	if v.listInfo.postingID != 0 {
+		return truncateToWidth(v.listMessageInfoStatus(), max(v.vc.width, 1))
 	}
 	current := 0
 	if list.selectedPosting() != nil {
@@ -1916,6 +1991,8 @@ func (v *mailView) ExitThread() {
 		}
 		v.inThread = false
 		v.threadNotice = ""
+		v.topicAccountID = 0
+		v.readerInfo = readerMessageInfo{}
 		v.modal = nil
 		v.clearReaderSearch()
 		v.requests.cancel()
@@ -2543,6 +2620,13 @@ func (v *mailView) loadMoreSeenPostings() tea.Cmd {
 	return v.fetchMoreSeenPostings(v.vc.ctx, v.seenMoreID, v.seenNextPage)
 }
 
+func (v *mailView) requestThreadID(threadID messageThreadID) tea.Cmd {
+	v.captureThreadReturnPlace(0)
+	v.stopVisiblePrefetch()
+	requestID, ctx := v.requests.begin(v.vc.ctx, mailRequestTopic)
+	return v.fetchTopicEntry(ctx, requestID, 0, threadID.topicID, 0, threadID.entryID, "")
+}
+
 func (v *mailView) requestTopic(boxID, topicID, postingID int64, title string) tea.Cmd {
 	v.captureThreadReturnPlace(postingID)
 	var warm *warmPrefetchedTopic
@@ -2564,8 +2648,18 @@ func (v *mailView) requestTopic(boxID, topicID, postingID int64, title string) t
 func (v *mailView) openLoadedTopic(msg topicLoadedMsg) tea.Cmd {
 	v.inThread = true
 	v.clearReaderSearch()
+	v.readerInfo = readerMessageInfo{}
 	v.topicID = msg.topicID
 	v.topicPostingID = msg.postingID
+	v.topicAccountID = msg.accountID
+	if v.topicAccountID == 0 && msg.topic != nil {
+		v.topicAccountID = msg.topic.AccountId
+	}
+	if v.topicAccountID == 0 && v.vc.sdk != nil {
+		if accountID, scoped := v.vc.sdk.AccountID(); scoped {
+			v.topicAccountID = accountID
+		}
+	}
 	v.topicName = msg.title
 	v.topicFolders = nil
 	if posting := v.openedPosting(msg.postingID); posting != nil {
@@ -2579,11 +2673,172 @@ func (v *mailView) openLoadedTopic(msg topicLoadedMsg) tea.Cmd {
 	v.imageContent = ""
 	v.rebuildTopicContent()
 	v.topicViewport.GotoTop()
+	if msg.targetEntryID != 0 {
+		v.revealThreadEntry(msg.targetEntryID)
+	}
 	markSeen := tea.Cmd(nil)
 	if msg.complete {
 		markSeen = v.markPostingSeen(msg.boxID, msg.postingID)
 	}
 	return tea.Batch(v.appendTopicImages(msg.images), markSeen)
+}
+
+func (v *mailView) revealThreadEntry(entryID int64) {
+	for index, entry := range v.entries {
+		if entry.ID != entryID || index >= len(v.entryOffsets) {
+			continue
+		}
+		v.topicViewport.SetYOffset(v.entryOffsets[index])
+		return
+	}
+	v.notice = fmt.Sprintf("Message %d was not found in thread %d", entryID, v.topicID)
+}
+
+func (v *mailView) showReaderMessageInfo() tea.Cmd {
+	entry := v.currentReaderEntry()
+	if entry == nil {
+		return nil
+	}
+	v.readerInfo = readerMessageInfo{entryID: entry.ID}
+	if v.vc.messageReader == nil || v.topicAccountID <= 0 {
+		return nil
+	}
+	v.readerInfo.checking = true
+	topicID := v.topicID
+	entryID := entry.ID
+	accountID := v.topicAccountID
+	reader := v.vc.messageReader
+	return func() tea.Msg {
+		cached, err := reader.Cached(accountID, entryID)
+		return messageInfoLoadedMsg{topicID: topicID, entryID: entryID, cached: cached, err: err}
+	}
+}
+
+func (v *mailView) currentReaderEntry() *mail.Entry {
+	if len(v.entries) == 0 {
+		return nil
+	}
+	current := 0
+	for index, offset := range v.entryOffsets {
+		if offset > v.topicViewport.YOffset() || index >= len(v.entries) {
+			break
+		}
+		current = index
+	}
+	return &v.entries[current]
+}
+
+func (v *mailView) readerMessageInfoStatus() string {
+	threadID := messageThreadID{topicID: v.topicID, entryID: v.readerInfo.entryID}
+	cached := "no"
+	switch {
+	case v.readerInfo.checking:
+		cached = "checking…"
+	case v.readerInfo.err != nil:
+		cached = "unavailable"
+	case v.readerInfo.cached:
+		cached = "yes"
+	}
+	return "Thread ID: " + threadID.String() + " · Cached: " + cached
+}
+
+func (v *mailView) showListMessageInfo() tea.Cmd {
+	selected := v.currentListPosting()
+	if selected == nil || selected.TopicID <= 0 {
+		return nil
+	}
+	posting := *selected
+	v.listInfo = listMessageInfo{postingID: posting.ID, topicID: posting.TopicID, checking: true}
+	warmTopic := v.warmTopicFor(posting)
+	if warmTopic != nil {
+		v.listInfo.entryID = latestTopicEntryID(warmTopic)
+	}
+	sdk := v.vc.sdk
+	reader := v.vc.messageReader
+	ctx := v.vc.ctx
+	return func() tea.Msg {
+		topic := warmTopic
+		var err error
+		if topic == nil {
+			if sdk == nil {
+				err = errors.New("mail service is unavailable")
+			} else {
+				topic, err = sdk.Topics().Get(ctx, posting.TopicID)
+			}
+		}
+		if err != nil {
+			return listMessageInfoLoadedMsg{postingID: posting.ID, topicID: posting.TopicID, err: err}
+		}
+		entryID := latestTopicEntryID(topic)
+		if entryID <= 0 {
+			return listMessageInfoLoadedMsg{
+				postingID: posting.ID, topicID: posting.TopicID,
+				err: fmt.Errorf("thread %d did not identify its latest message", posting.TopicID),
+			}
+		}
+		accountID := posting.AccountID
+		if accountID <= 0 {
+			accountID = topic.AccountId
+		}
+		if accountID <= 0 && sdk != nil {
+			if scopedAccountID, scoped := sdk.AccountID(); scoped {
+				accountID = scopedAccountID
+			}
+		}
+		cached := false
+		if reader != nil && accountID > 0 {
+			cached, err = reader.Cached(accountID, entryID)
+		}
+		return listMessageInfoLoadedMsg{
+			postingID: posting.ID, topicID: posting.TopicID, entryID: entryID, cached: cached, err: err,
+		}
+	}
+}
+
+func latestTopicEntryID(topic *generated.Topic) int64 {
+	if topic == nil {
+		return 0
+	}
+	if topic.LatestEntry.Id > 0 {
+		return topic.LatestEntry.Id
+	}
+	if len(topic.Entries) > 0 {
+		return topic.Entries[len(topic.Entries)-1].Id
+	}
+	return 0
+}
+
+func (v *mailView) currentListPosting() *mail.Posting {
+	switch {
+	case v.searchActive:
+		return v.searchList.selectedPosting()
+	case v.seenActive:
+		return v.seenList.selectedPosting()
+	case v.bundleActive:
+		return v.bundleList.selectedPosting()
+	default:
+		return v.postingList.selectedPosting()
+	}
+}
+
+func (v *mailView) listMessageInfoStatus() string {
+	threadID := strconv.FormatInt(v.listInfo.topicID, 10) + "-…"
+	if v.listInfo.entryID > 0 {
+		threadID = (messageThreadID{topicID: v.listInfo.topicID, entryID: v.listInfo.entryID}).String()
+	}
+	cached := "checking…"
+	switch {
+	case v.listInfo.err != nil:
+		cached = "unavailable"
+		if v.listInfo.entryID == 0 {
+			threadID = "unavailable"
+		}
+	case !v.listInfo.checking && v.listInfo.cached:
+		cached = "yes"
+	case !v.listInfo.checking:
+		cached = "no"
+	}
+	return "Thread ID: " + threadID + " · Cached: " + cached
 }
 
 func (v *mailView) appendTopicImages(images [][]byte) tea.Cmd {
@@ -3865,10 +4120,18 @@ func (v *mailView) threadSource(ctx context.Context, topicID int64) (threadload.
 // thread read only in part is shown with a notice rather than refused: the reader is
 // looking at it, and can see what is missing.
 func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topicID, postingID int64, title string) tea.Cmd {
+	return v.fetchTopicEntry(ctx, requestID, boxID, topicID, postingID, 0, title)
+}
+
+func (v *mailView) fetchTopicEntry(ctx context.Context, requestID uint64, boxID, topicID, postingID, targetEntryID int64, title string) tea.Cmd {
 	return func() tea.Msg {
 		source, err := v.threadSource(ctx, topicID)
 		if err != nil {
 			return topicLoadedMsg{requestID: requestID, boxID: boxID, topicID: topicID, title: title, err: err}
+		}
+		accountID := int64(0)
+		if cached, ok := source.(tuiCachedThreadSource); ok {
+			accountID = cached.accountID
 		}
 		thread, err := threadload.Load(ctx, source, threadload.Request{
 			TopicID: topicID,
@@ -3918,16 +4181,18 @@ func (v *mailView) fetchTopic(ctx context.Context, requestID uint64, boxID, topi
 		}
 
 		return topicLoadedMsg{
-			requestID:   requestID,
-			boxID:       boxID,
-			topicID:     topicID,
-			postingID:   postingID,
-			title:       title,
-			entries:     entries,
-			attachments: attachments,
-			images:      images,
-			notice:      thread.Notice(tuiThreadLimits),
-			complete:    thread.Complete(),
+			requestID:     requestID,
+			boxID:         boxID,
+			topicID:       topicID,
+			postingID:     postingID,
+			targetEntryID: targetEntryID,
+			accountID:     accountID,
+			title:         title,
+			entries:       entries,
+			attachments:   attachments,
+			images:        images,
+			notice:        thread.Notice(tuiThreadLimits),
+			complete:      thread.Complete(),
 		}
 	}
 }

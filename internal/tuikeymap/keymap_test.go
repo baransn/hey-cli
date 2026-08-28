@@ -28,6 +28,12 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 	if got := keys.Primary(ActionMailReaderLabels); got != "y" {
 		t.Errorf("reader label membership primary = %q, want y", got)
 	}
+	if got := keys.Primary(ActionMailReaderInfo); got != "I" {
+		t.Errorf("reader info primary = %q, want I", got)
+	}
+	if got := keys.Primary(ActionMailListInfo); got != "I" {
+		t.Errorf("list info primary = %q, want I", got)
+	}
 	if got := keys.Primary(ActionMailListCollections); got != "Y" {
 		t.Errorf("collection membership primary = %q, want Y", got)
 	}
@@ -48,6 +54,9 @@ func TestDefaultsResolveWithoutConflicts(t *testing.T) {
 	}
 	if got := keys.Keys(ActionMailListClearLimit); len(got) != 0 {
 		t.Errorf("clear limit defaults = %v, want unbound", got)
+	}
+	if got := keys.Primary(ActionMailJumpNextMode); got != "tab" {
+		t.Errorf("jump destination mode primary = %q, want tab", got)
 	}
 }
 
@@ -197,6 +206,9 @@ func TestActionLookupRespectsContext(t *testing.T) {
 	if got := keys.Action(ContextMailList, "L"); got != ActionMailListSelectAll {
 		t.Errorf("L in mail.list = %q, want select all", got)
 	}
+	if got := keys.Action(ContextMailList, "I"); got != ActionMailListInfo {
+		t.Errorf("I in mail.list = %q, want message info", got)
+	}
 	if got := keys.Action(ContextMailReader, "space"); got != ActionMailReaderPageDown {
 		t.Errorf("space in mail.reader = %q, want page down", got)
 	}
@@ -208,6 +220,12 @@ func TestActionLookupRespectsContext(t *testing.T) {
 	}
 	if got := keys.Action(ContextMailReader, "a"); got != ActionMailReaderSetAside {
 		t.Errorf("a in mail.reader = %q, want set aside", got)
+	}
+	if got := keys.Action(ContextMailReader, "I"); got != ActionMailReaderInfo {
+		t.Errorf("I in mail.reader = %q, want message info", got)
+	}
+	if got := keys.Action(ContextMailJumpForm, "tab"); got != ActionMailJumpNextMode {
+		t.Errorf("tab in mail.jump_form = %q, want destination mode", got)
 	}
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,28 @@ import (
 )
 
 const maxJumpPages = 10
+
+type messageThreadID struct {
+	topicID int64
+	entryID int64
+}
+
+func parseMessageThreadID(value string) (messageThreadID, error) {
+	topic, entry, found := strings.Cut(strings.TrimSpace(value), "-")
+	if !found || topic == "" || entry == "" || strings.Contains(entry, "-") {
+		return messageThreadID{}, fmt.Errorf("invalid thread ID %q", value)
+	}
+	topicID, topicErr := strconv.ParseInt(topic, 10, 64)
+	entryID, entryErr := strconv.ParseInt(entry, 10, 64)
+	if topicErr != nil || entryErr != nil || topicID <= 0 || entryID <= 0 {
+		return messageThreadID{}, fmt.Errorf("invalid thread ID %q", value)
+	}
+	return messageThreadID{topicID: topicID, entryID: entryID}, nil
+}
+
+func (id messageThreadID) String() string {
+	return strconv.FormatInt(id.topicID, 10) + "-" + strconv.FormatInt(id.entryID, 10)
+}
 
 // listJump is the bounded sequence of page-below reads for one submitted index. Search
 // results number those pages while every other mail source cursors them, so search records
@@ -167,10 +190,18 @@ func (v *mailView) adoptPageForJump(search bool) {
 	}
 }
 
-// listJumpForm is a small application modal. Escape remains hardwired; the submit
-// action is configurable and Bubbles owns ordinary editing.
+type listJumpMode int
+
+const (
+	listJumpByIndex listJumpMode = iota
+	listJumpByThreadID
+)
+
+// listJumpForm is a small application modal. Escape remains hardwired; application
+// actions switch the destination and submit, while Bubbles owns ordinary editing.
 type listJumpForm struct {
 	input  textinput.Model
+	mode   listJumpMode
 	status string
 }
 
@@ -178,7 +209,7 @@ func newListJumpForm() *listJumpForm {
 	input := textinput.New()
 	input.Prompt = ""
 	input.Placeholder = "Message number"
-	input.CharLimit = 20
+	input.CharLimit = 41
 	return &listJumpForm{input: input}
 }
 
@@ -187,14 +218,26 @@ func (f *listJumpForm) init() tea.Cmd {
 }
 
 func (f *listJumpForm) resize(width, _ int) {
-	f.input.SetWidth(max(width-lipgloss.Width("Jump to: "), 1))
+	f.input.SetWidth(max(width-lipgloss.Width(f.prefix()), 1))
 }
 
 func (f *listJumpForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	if msg.Key().Code == tea.KeyEscape {
 		return nil, false
 	}
-	if view.vc.keys.Action(tuikeymap.ContextMailJumpForm, msg.String()) == tuikeymap.ActionMailJumpSubmit {
+	switch view.vc.keys.Action(tuikeymap.ContextMailJumpForm, msg.String()) {
+	case tuikeymap.ActionMailJumpNextMode:
+		f.nextMode()
+		return nil, true
+	case tuikeymap.ActionMailJumpSubmit:
+		if f.mode == listJumpByThreadID {
+			threadID, err := parseMessageThreadID(f.input.Value())
+			if err != nil {
+				f.status = "Enter a thread ID like 12345-6"
+				return nil, true
+			}
+			return view.requestThreadID(threadID), false
+		}
 		target, err := strconv.Atoi(f.input.Value())
 		if err != nil || target <= 0 {
 			f.status = "Enter a positive message number"
@@ -205,6 +248,18 @@ func (f *listJumpForm) handleKey(view *mailView, msg tea.KeyPressMsg) (tea.Cmd, 
 	return f.update(msg), true
 }
 
+func (f *listJumpForm) nextMode() {
+	if f.mode == listJumpByIndex {
+		f.mode = listJumpByThreadID
+		f.input.Placeholder = "12345-6"
+	} else {
+		f.mode = listJumpByIndex
+		f.input.Placeholder = "Message number"
+	}
+	f.input.SetValue("")
+	f.status = ""
+}
+
 func (f *listJumpForm) handleMsg(msg tea.Msg) (tea.Cmd, bool) {
 	return f.update(msg), true
 }
@@ -213,9 +268,16 @@ func (f *listJumpForm) update(msg tea.Msg) tea.Cmd {
 	before := f.input.Value()
 	var cmd tea.Cmd
 	f.input, cmd = f.input.Update(msg)
-	if value := f.input.Value(); value != "" && !isDecimal(value) {
+	value := f.input.Value()
+	valid := value == "" || isDecimal(value)
+	problem := "decimal digits only"
+	if f.mode == listJumpByThreadID {
+		valid = validThreadIDPrefix(value)
+		problem = "thread IDs use digits and one hyphen"
+	}
+	if !valid {
 		f.input.SetValue(before)
-		f.status = "decimal digits only"
+		f.status = problem
 	} else {
 		f.status = ""
 	}
@@ -231,8 +293,25 @@ func isDecimal(value string) bool {
 	return true
 }
 
+func validThreadIDPrefix(value string) bool {
+	if value == "" {
+		return true
+	}
+	hyphen := false
+	for index, r := range value {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '-' && index > 0 && !hyphen:
+			hyphen = true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (f *listJumpForm) helpBindings(view *mailView) []helpBinding {
-	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailJumpSubmit)
+	bindings := resolvedHelpBindings(view.vc.keys, tuikeymap.ActionMailJumpNextMode, tuikeymap.ActionMailJumpSubmit)
 	return append(bindings, helpBinding{"esc", "cancel"})
 }
 
@@ -245,7 +324,7 @@ func (f *listJumpForm) draw(view *mailView) string {
 // statusLine is the command line at the bottom of the unchanged mail list, the way Mutt
 // and Vim keep the text being acted on in sight while accepting a destination.
 func (f *listJumpForm) statusLine(width int, updatesWaiting bool) string {
-	prefix := styleMuted.Render("Jump to: ")
+	prefix := styleMuted.Render(f.prefix())
 	var suffixes []string
 	if f.status != "" {
 		suffixes = append(suffixes, lipgloss.NewStyle().Foreground(colorError).Render(f.status))
@@ -261,4 +340,11 @@ func (f *listJumpForm) statusLine(width int, updatesWaiting bool) string {
 	input := f.input
 	input.SetWidth(max(width-lipgloss.Width(prefix)-lipgloss.Width(suffix), 1))
 	return prefix + input.View() + suffix
+}
+
+func (f *listJumpForm) prefix() string {
+	if f.mode == listJumpByThreadID {
+		return "Thread ID: "
+	}
+	return "Jump to: "
 }
